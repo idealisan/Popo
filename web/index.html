@@ -178,6 +178,34 @@
     </div>
   </div>
 
+  <!-- Export Format Modal -->
+  <div id="exportFormatModal" class="modal-overlay" onclick="if(event.target===this) app.closeExportFormatModal()">
+    <div class="modal-content">
+      <h3>Export Chat History</h3>
+      <p>Select export format for conversation with <span id="exportFormatTarget"></span></p>
+      <div class="format-options">
+        <button class="format-btn" onclick="app.exportChat('json')">
+          <div class="format-icon">📄</div>
+          <div class="format-name">JSON</div>
+          <div class="format-desc">Raw data format</div>
+        </button>
+        <button class="format-btn" onclick="app.exportChat('html')">
+          <div class="format-icon">🌐</div>
+          <div class="format-name">HTML</div>
+          <div class="format-desc">Web page format</div>
+        </button>
+        <button class="format-btn" onclick="app.exportChat('markdown')">
+          <div class="format-icon">📝</div>
+          <div class="format-name">Markdown</div>
+          <div class="format-desc">Text format</div>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="app.closeExportFormatModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer"></div>
 

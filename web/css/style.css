@@ -187,6 +187,14 @@ body { font-family: var(--font-sans); background: var(--bg-primary); color: var(
 .modal-actions .btn { flex: 1; }
 #qrcodeImg { width: 160px; height: 160px; border-radius: var(--radius-md); background: white; padding: 8px; }
 
+/* Export Format Modal */
+.format-options { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 10px 0; }
+.format-btn { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; cursor: pointer; transition: all 0.15s; text-align: left; }
+.format-btn:hover { background: var(--bg-hover); border-color: var(--accent); }
+.format-icon { font-size: 24px; margin-bottom: 4px; }
+.format-name { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+.format-desc { font-size: 11px; color: var(--text-muted); }
+
 /* Context menu */
 .context-menu { position: fixed; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px; min-width: 160px; max-width: 220px; max-height: 80vh; overflow-y: auto; box-shadow: var(--shadow); z-index: 2000; }
 .context-menu-item { padding: 8px 12px; font-size: 12px; color: var(--text-secondary); cursor: pointer; border-radius: var(--radius-sm); transition: background 0.1s; }

@@ -1032,17 +1032,93 @@ class App {
   }
 
   async exportChatHistory() {
+    const targetName = this.currentView === 'private' && this.currentChatTarget
+      ? this.contacts.get(this.currentChatTarget)?.defaultName || this.currentChatTarget
+      : this.currentRoom;
+    document.getElementById('exportFormatTarget').textContent = targetName;
+    document.getElementById('exportFormatModal').style.display = 'flex';
+  }
+
+  closeExportFormatModal() {
+    document.getElementById('exportFormatModal').style.display = 'none';
+  }
+
+  async exportChat(format) {
     const key = this.currentView === 'private' && this.currentChatTarget
       ? this.chatStore.getConversationKey('private', this.currentChatTarget)
       : this.chatStore.getConversationKey('public', this.currentRoom);
-    const data = await this.chatStore.exportConversation(key);
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const messages = await this.chatStore.getMessages(key, 10000);
+    
+    const targetName = this.currentView === 'private' && this.currentChatTarget
+      ? this.contacts.get(this.currentChatTarget)?.defaultName || this.currentChatTarget
+      : this.currentRoom;
+
+    let content, filename, mimeType;
+    const timestamp = new Date().toISOString().slice(0, 10);
+
+    switch (format) {
+      case 'json':
+        content = JSON.stringify(messages, null, 2);
+        filename = `popo-chat-${targetName}-${timestamp}.json`;
+        mimeType = 'application/json';
+        break;
+      
+      case 'html':
+        const htmlMessages = messages.map(m => `
+          <div class="msg">
+            <div class="msg-header">
+              <strong>${this.escapeHtml(m.senderName)}</strong>
+              <span class="msg-tag">#${this.escapeHtml(m.senderTag || '')}</span>
+              <span class="msg-time">${new Date(m.timestamp).toLocaleString()}</span>
+            </div>
+            <div class="msg-content">${this.escapeHtml(m.content)}</div>
+          </div>
+        `).join('');
+        content = `
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Popo Chat - ${this.escapeHtml(targetName)}</title>
+  <style>
+    body { font-family: sans-serif; margin: 20px; background: #f5f5f5; }
+    .msg { margin: 10px 0; padding: 10px; background: white; border-radius: 8px; }
+    .msg-header { font-size: 12px; color: #666; margin-bottom: 4px; }
+    .msg-tag { background: #e0e0e0; padding: 2px 4px; border-radius: 3px; font-size: 10px; }
+    .msg-time { float: right; color: #999; }
+    .msg-content { color: #333; }
+  </style>
+</head>
+<body>
+  <h1>Chat with ${this.escapeHtml(targetName)}</h1>
+  <div class="chat">${htmlMessages}</div>
+</body>
+</html>`;
+        filename = `popo-chat-${targetName}-${timestamp}.html`;
+        mimeType = 'text/html';
+        break;
+      
+      case 'markdown':
+        const mdMessages = messages.map(m => `
+**${this.escapeHtml(m.senderName)}** #${this.escapeHtml(m.senderTag || '')}  
+${new Date(m.timestamp).toLocaleString()}  
+${this.escapeHtml(m.content)}  
+---
+        `).join('\n');
+        content = `# Chat with ${this.escapeHtml(targetName)}\n\n${mdMessages}`;
+        filename = `popo-chat-${targetName}-${timestamp}.md`;
+        mimeType = 'text/markdown';
+        break;
+    }
+
+    const blob = new Blob([content], { type: mimeType });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `popo-chat-${key.replace(':', '-')}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(a.href);
-    this.showToast('Chat history exported', 'success');
+    
+    this.closeExportFormatModal();
+    this.showToast(`Chat history exported as ${format.toUpperCase()}`, 'success');
   }
 
   async clearAllHistory() {
