@@ -18,6 +18,19 @@ class CardExchangeManager {
   handleCardMessage(data) {
     if (data.type === 'CARD_REQUEST') this.handleCardRequest(data);
     else if (data.type === 'CARD_ACCEPT') this.handleCardAccept(data);
+    else if (data.type === 'CARD_REJECT') this.handleCardReject(data);
+  }
+
+  handleCardReject(data) {
+    // Remove any pending request to this person
+    const sentRequest = Array.from(this.pendingRequests.values()).find(
+      req => req.targetCardUuid === data.fromCardUuid && req.targetCardUuid
+    );
+    
+    if (sentRequest) {
+      this.pendingRequests.delete('out_' + sentRequest.targetCardUuid);
+      window.dispatchEvent(new CustomEvent('card-received-reject', { detail: data }));
+    }
   }
 
   handleCardRequest(data) {

@@ -138,8 +138,8 @@ class App {
       this.showToast(`${e.detail.fromName} accepted your request`, 'success');
       this.renderContactsList();
     });
-    window.addEventListener('card-accepted', (e) => {
-      this.showToast(`You are now friends with ${e.detail.contactName}`, 'success');
+    window.addEventListener('card-received-reject', (e) => {
+      this.showToast(`${e.detail.fromName} rejected your friend request`, 'warning');
       this.renderContactsList();
     });
 
@@ -435,24 +435,98 @@ class App {
   renderContactsList() {
     const list = document.getElementById('contactsList');
     const contacts = this.contacts.getSorted();
-    if (!contacts.length) { list.innerHTML = ''; return; }
-
-    list.innerHTML = contacts.map(c => {
-      const pres = this.presenceCache.get(c.inboxUuid);
-      const online = pres?.status === 'online';
-      const name = this.contacts.getShortName(c);
-      const tag = c.tag || '';
-      const preview = c.lastMessage ? this.escapeHtml(c.lastMessage.substring(0, 30)) : '';
-      return `
-        <div class="contact-item" data-inbox="${c.inboxUuid}">
-          <div class="contact-avatar ${online ? 'online' : ''}">${online ? '🟢' : '⚪'}</div>
-          <div class="contact-info">
-            <div class="contact-name">${this.escapeHtml(name)} <span class="msg-tag" style="font-size:9px">#${tag}</span></div>
-            ${preview ? `<div class="contact-preview">${preview}</div>` : ''}
-          </div>
-          <button class="btn-icon contact-menu-btn" data-inbox="${c.inboxUuid}">⋮</button>
-        </div>`;
-    }).join('');
+    const pendingRequests = this.cardExchange.getPendingRequests();
+    const sentRequests = this.cardExchange.getSentRequests();
+    
+    // Render sent requests section
+    let sentHtml = '';
+    if (sentRequests.length > 0) {
+      sentHtml = `<div class="sent-requests-section">
+        <div class="sent-requests-header">
+          <span class="sent-count">${sentRequests.length} sent request${sentRequests.length > 1 ? 's' : ''}</span>
+        </div>
+        ${sentRequests.map(req => {
+          const timeAgo = this.getTimeAgo(req.sentAt);
+          return `
+            <div class="sent-request-item">
+              <div class="contact-avatar" style="background: var(--bg-input);">
+                ⏳
+              </div>
+              <div class="contact-info">
+                <div class="contact-name">${this.escapeHtml(req.targetName)} <span class="msg-tag" style="font-size:9px;">#${req.targetTag}</span></div>
+                <div class="contact-preview">Friend request sent • ${timeAgo}</div>
+              </div>
+              <div class="sent-actions">
+                <button class="btn btn-secondary btn-sm" onclick="app.cancelSentRequest('${req.targetCardUuid}')">Cancel</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+    }
+    
+    // Render pending requests section
+    let pendingHtml = '';
+    if (pendingRequests.length > 0) {
+      pendingHtml = `<div class="pending-requests-section">
+        <div class="pending-requests-header">
+          <span class="pending-count">${pendingRequests.length} new friend request${pendingRequests.length > 1 ? 's' : ''}</span>
+        </div>
+        ${pendingRequests.map(req => {
+          const avatarColor = this.identity.getAvatarColor(req.fromCardUuid);
+          const avatarInitials = this.identity.getAvatarInitials(req.fromName);
+          const timeAgo = this.getTimeAgo(req.receivedAt);
+          return `
+            <div class="pending-request-item" data-msg-id="${req.msgId}">
+              <div class="contact-avatar" style="background-color: ${avatarColor}; color: white; font-weight: 600; font-size: 11px;">
+                ${avatarInitials}
+              </div>
+              <div class="contact-info">
+                <div class="contact-name">${this.escapeHtml(req.fromName)} <span class="msg-tag" style="font-size:9px;">#${req.fromTag}</span></div>
+                <div class="contact-preview">Friend request • ${timeAgo}</div>
+              </div>
+              <div class="pending-actions">
+                <button class="btn btn-sm" onclick="app.acceptPendingRequest('${req.msgId}')">Accept</button>
+                <button class="btn btn-secondary btn-sm" onclick="app.rejectPendingRequest('${req.msgId}')">Reject</button>
+                <button class="btn btn-secondary btn-sm" onclick="app.ignorePendingRequest('${req.msgId}')">Ignore</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+    }
+    
+    // Combine all sections
+    let allHtml = '';
+    if (sentHtml || pendingHtml) {
+      allHtml = sentHtml + pendingHtml;
+    }
+    
+    // Add regular contacts
+    if (contacts.length > 0) {
+      allHtml += contacts.map(c => {
+        const pres = this.presenceCache.get(c.inboxUuid);
+        const online = pres?.status === 'online';
+        const name = this.contacts.getShortName(c);
+        const tag = c.tag || '';
+        const preview = c.lastMessage ? this.escapeHtml(c.lastMessage.substring(0, 30)) : '';
+        const avatarColor = this.identity.getAvatarColor(c.cardUuid);
+        const avatarInitials = this.identity.getAvatarInitials(c.defaultName);
+        return `
+          <div class="contact-item" data-inbox="${c.inboxUuid}">
+            <div class="contact-avatar ${online ? 'online' : ''}" style="background-color: ${avatarColor}; color: white; font-weight: 600; font-size: 11px;">
+              ${avatarInitials}
+            </div>
+            <div class="contact-info">
+              <div class="contact-name">${this.escapeHtml(name)} <span class="msg-tag" style="font-size:9px;">#${tag}</span></div>
+              ${preview ? `<div class="contact-preview">${preview}</div>` : ''}
+            </div>
+            <button class="btn-icon contact-menu-btn" data-inbox="${c.inboxUuid}">⋮</button>
+          </div>`;
+      }).join('');
+    } else if (!sentHtml && !pendingHtml) {
+      allHtml = '<div class="empty-state"><p>No contacts yet</p><p class="empty-hint">Add friends by clicking their message in the public room</p></div>';
+    }
+    
+    list.innerHTML = allHtml;
 
     list.querySelectorAll('.contact-item').forEach(el => {
       el.addEventListener('click', () => this.openPrivateChat(el.dataset.inbox));
@@ -805,9 +879,66 @@ class App {
   // ===== Card Exchange UI =====
 
   handleIncomingCardRequest(data) {
-    document.getElementById('cardRequestFrom').textContent = `${data.fromName} [#${data.fromTag}]`;
-    document.getElementById('cardRequestId').textContent = data.msgId;
-    document.getElementById('cardRequestModal').style.display = 'flex';
+    this.showToast(`Friend request from ${data.fromName} [#${data.fromTag}]`, 'info');
+    // Store the request in pending requests
+    this.cardExchange.pendingRequests.set(data.msgId, { ...data, receivedAt: Date.now() });
+    this.renderContactsList(); // This will show the pending requests section
+  }
+
+  acceptPendingRequest(msgId) {
+    const request = this.cardExchange.pendingRequests.get(msgId);
+    if (!request) return;
+    
+    this.cardExchange.acceptRequest(msgId);
+    this.showToast(`You are now friends with ${request.fromName}`, 'success');
+    this.renderContactsList();
+  }
+
+  rejectPendingRequest(msgId) {
+    const request = this.cardExchange.pendingRequests.get(msgId);
+    if (!request) return;
+    
+    // Send rejection message to the requester
+    this.mqtt.publish(`sys/cards/${request.fromCardUuid}`, JSON.stringify({
+      type: 'CARD_REJECT',
+      msgId: 'rej_' + crypto.randomUUID(),
+      fromName: this.identity.profile.nickname,
+      fromTag: this.identity.profile.tag,
+      fromCardUuid: this.identity.profile.cardUuid,
+      timestamp: Date.now()
+    }), { qos: 1 });
+    
+    this.cardExchange.rejectRequest(msgId);
+    this.showToast(`Rejected friend request from ${request.fromName}`, 'warning');
+    this.renderContactsList();
+  }
+
+  ignorePendingRequest(msgId) {
+    const request = this.cardExchange.pendingRequests.get(msgId);
+    if (!request) return;
+    
+    this.cardExchange.pendingRequests.delete(msgId);
+    this.showToast(`Ignored friend request from ${request.fromName}`, 'info');
+    this.renderContactsList();
+  }
+
+  cancelSentRequest(cardUuid) {
+    this.cardExchange.cancelRequest(cardUuid);
+    this.showToast('Friend request cancelled', 'info');
+    this.renderContactsList();
+  }
+
+  getTimeAgo(timestamp) {
+    const now = Date.now();
+    const diff = now - timestamp;
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(diff / 86400000);
+    
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    if (hours < 24) return `${hours}h ago`;
+    return `${days}d ago`;
   }
 
   acceptCardRequest() {
@@ -826,8 +957,17 @@ class App {
 
   updatePresenceUI(userId, status) {
     document.querySelectorAll(`[data-inbox="${userId}"] .contact-avatar`).forEach(el => {
-      el.className = `contact-avatar ${status === 'online' ? 'online' : ''}`;
-      el.textContent = status === 'online' ? '🟢' : '⚪';
+      const contact = this.contacts.get(userId);
+      if (contact) {
+        const avatarColor = this.identity.getAvatarColor(contact.cardUuid);
+        const avatarInitials = this.identity.getAvatarInitials(contact.defaultName);
+        el.style.backgroundColor = avatarColor;
+        el.style.color = 'white';
+        el.style.fontWeight = '600';
+        el.style.fontSize = '11px';
+        el.textContent = avatarInitials;
+        el.className = `contact-avatar ${status === 'online' ? 'online' : ''}`;
+      }
     });
   }
 

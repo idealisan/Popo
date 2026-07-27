@@ -88,6 +88,35 @@ class IdentityManager {
     return `${this.profile.nickname} [#${this.profile.tag}]`;
   }
 
+  generateColorFromCardId(cardUuid) {
+    if (!cardUuid) return '#64748b';
+    
+    // Simple hash function to generate consistent color from UUID
+    let hash = 0;
+    for (let i = 0; i < cardUuid.length; i++) {
+      const char = cardUuid.charCodeAt(i);
+      hash = ((hash << 5) - hash) + char;
+      hash = hash & hash; // Convert to 32-bit integer
+    }
+    
+    // Convert hash to HSL color
+    const hue = Math.abs(hash) % 360;
+    const saturation = 70 + (Math.abs(hash >> 8) % 30); // 70-100%
+    const lightness = 45 + (Math.abs(hash >> 16) % 20); // 45-65%
+    
+    return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+  }
+
+  getAvatarColor(cardUuid = null) {
+    const targetCardUuid = cardUuid || this.profile.cardUuid;
+    return this.generateColorFromCardId(targetCardUuid);
+  }
+
+  getAvatarInitials(nickname = null) {
+    const name = nickname || this.profile.nickname;
+    return name.slice(0, 2).toUpperCase();
+  }
+
   exportIdentity() {
     return {
       version: this.profile.version,

@@ -68,6 +68,7 @@ body { font-family: var(--font-sans); background: var(--bg-primary); color: var(
 .contact-item.blocked { opacity: 0.5; }
 .contact-avatar { font-size: 14px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; background: var(--bg-input); border-radius: 50%; flex-shrink: 0; }
 .contact-avatar.online { box-shadow: 0 0 0 2px var(--success); }
+.contact-avatar.online::after { content: '●'; position: absolute; bottom: -2px; right: -2px; width: 8px; height: 8px; background: var(--success); border-radius: 50%; border: 1px solid var(--bg-primary); }
 .contact-info { flex: 1; min-width: 0; }
 .contact-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .contact-preview { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
@@ -262,3 +263,23 @@ body { font-family: var(--font-sans); background: var(--bg-primary); color: var(
   .settings-panel { padding: 14px; }
   .settings-group { padding: 10px; }
 }
+
+/* Pending Requests Section */
+.pending-requests-section { margin-bottom: 16px; }
+.pending-requests-header { padding: 8px 12px; background: var(--bg-secondary); border-radius: 8px 8px 0 0; }
+.pending-count { font-weight: 600; color: var(--text-primary); font-size: 13px; }
+.pending-request-item { display: flex; align-items: center; padding: 12px; background: var(--bg-secondary); border-radius: 8px; margin-bottom: 8px; border: 1px solid var(--border); }
+.pending-request-item .contact-info { flex: 1; margin-left: 10px; }
+.pending-request-item .contact-preview { font-size: 12px; color: var(--text-secondary); }
+.pending-actions { display: flex; gap: 6px; margin-left: 10px; }
+.pending-actions .btn { font-size: 12px; padding: 4px 8px; }
+
+/* Sent Requests Section */
+.sent-requests-section { margin-bottom: 16px; }
+.sent-requests-header { padding: 8px 12px; background: var(--bg-secondary); border-radius: 8px 8px 0 0; }
+.sent-count { font-weight: 600; color: var(--text-secondary); font-size: 13px; }
+.sent-request-item { display: flex; align-items: center; padding: 12px; background: var(--bg-secondary); border-radius: 8px; margin-bottom: 8px; border: 1px solid var(--border); opacity: 0.8; }
+.sent-request-item .contact-info { flex: 1; margin-left: 10px; }
+.sent-request-item .contact-preview { font-size: 12px; color: var(--text-muted); }
+.sent-actions { display: flex; gap: 6px; margin-left: 10px; }
+.sent-actions .btn { font-size: 12px; padding: 4px 8px; }
