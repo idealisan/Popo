@@ -151,6 +151,9 @@ class App {
       if (!e.target.closest('.context-menu') && !e.target.closest('.btn-icon')) {
         this.closeContextMenu();
       }
+      if (!e.target.closest('.room-menu-wrap')) {
+        this.closeRoomMenu();
+      }
     });
   }
 
@@ -591,6 +594,16 @@ class App {
       document.getElementById('sidebar').classList.remove('open');
       document.getElementById('sidebarOverlay').classList.remove('open');
     }
+  }
+
+  toggleRoomMenu() {
+    const menu = document.getElementById('roomMenu');
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+  }
+
+  closeRoomMenu() {
+    const menu = document.getElementById('roomMenu');
+    if (menu) menu.style.display = 'none';
   }
 
   handleContactMenuAction(action, inboxUuid) {

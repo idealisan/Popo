@@ -64,14 +64,16 @@
       <div id="chatPanel" class="chat-panel">
         <div id="chatHeader" class="chat-header">
           <h2 id="chatTitle">Public Room</h2>
-          <div class="chat-actions">
-            <button class="btn btn-secondary btn-sm" onclick="app.openAccountModal()">Account</button>
-          </div>
         </div>
 
         <div id="roomToolbar" class="room-toolbar">
           <span class="room-toolbar-label">Room: <strong id="roomToolbarName"></strong></span>
-          <button class="btn btn-secondary btn-sm" onclick="app.exportChatHistory()">Export</button>
+          <div class="room-menu-wrap">
+            <button class="btn-icon room-menu-btn" onclick="app.toggleRoomMenu()" title="Room menu">&#8942;</button>
+            <div id="roomMenu" class="dropdown-menu" style="display:none;">
+              <div class="dropdown-item" onclick="app.exportChatHistory()">Export Chat</div>
+            </div>
+          </div>
         </div>
 
         <div id="chatArea" class="chat-area"></div>
