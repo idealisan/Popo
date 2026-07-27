@@ -11,6 +11,10 @@ const MQTT_CONFIG = {
   CONNECT_TIMEOUT: 5000
 };
 
+const DEFAULT_SERVERS = [
+  { id: 'emqx', name: 'EMQX Public', url: 'wss://broker.emqx.io:8084/mqtt', active: true }
+];
+
 class MQTTManager {
   constructor() {
     this.client = null;
@@ -18,6 +22,56 @@ class MQTTManager {
     this.handlers = new Map();
     this.connected = false;
     this.subscribedRooms = new Set();
+    this.servers = this.loadServers();
+    this.activeServerId = this.servers.find(s => s.active)?.id || this.servers[0]?.id;
+    MQTT_CONFIG.BROKER_URL = this.getActiveServer()?.url || MQTT_CONFIG.BROKER_URL;
+  }
+
+  loadServers() {
+    try {
+      const raw = JSON.parse(localStorage.getItem('popo_mqtt_servers') || 'null');
+      if (raw && raw.length) return raw;
+    } catch {}
+    return [...DEFAULT_SERVERS];
+  }
+
+  saveServers() {
+    localStorage.setItem('popo_mqtt_servers', JSON.stringify(this.servers));
+  }
+
+  getActiveServer() {
+    return this.servers.find(s => s.id === this.activeServerId) || this.servers[0];
+  }
+
+  addServer(name, url) {
+    const id = 'srv_' + crypto.randomUUID().slice(0, 8);
+    this.servers.push({ id, name, url, active: false });
+    this.saveServers();
+    return id;
+  }
+
+  removeServer(id) {
+    if (this.servers.length <= 1) return false;
+    const wasActive = this.activeServerId === id;
+    this.servers = this.servers.filter(s => s.id !== id);
+    if (wasActive) {
+      this.servers[0].active = true;
+      this.activeServerId = this.servers[0].id;
+    }
+    this.saveServers();
+    return true;
+  }
+
+  switchServer(id) {
+    const server = this.servers.find(s => s.id === id);
+    if (!server) return false;
+    this.servers.forEach(s => s.active = (s.id === id));
+    this.activeServerId = id;
+    MQTT_CONFIG.BROKER_URL = server.url;
+    this.saveServers();
+    this.disconnect();
+    this.connect();
+    return true;
   }
 
   setProfile(profile) {

@@ -934,6 +934,18 @@ class App {
 
   renderSettingsInfo() {
     const p = this.identity.profile;
+    const servers = this.mqtt.servers;
+    const activeId = this.mqtt.activeServerId;
+    const serverListHtml = servers.map(s => `
+      <div class="server-item ${s.id === activeId ? 'active' : ''}">
+        <div class="server-info" onclick="app.switchServer('${s.id}')">
+          <span class="server-name">${this.escapeHtml(s.name)}</span>
+          <span class="server-url">${this.escapeHtml(s.url)}</span>
+        </div>
+        <button class="btn-icon server-del-btn" onclick="app.removeServer('${s.id}')" title="Delete" ${servers.length <= 1 ? 'disabled' : ''}>&times;</button>
+      </div>
+    `).join('');
+
     document.getElementById('settingsInfo').innerHTML = `
       <div class="settings-group">
         <h3>Identity</h3>
@@ -946,8 +958,13 @@ class App {
         <div class="settings-row"><span class="settings-label">Created</span><span class="settings-value">${new Date(p.createdAt).toLocaleString()}</span></div>
       </div>
       <div class="settings-group">
-        <h3>MQTT</h3>
-        <div class="settings-row"><span class="settings-label">Broker</span><span class="settings-value mono">${MQTT_CONFIG.BROKER_URL}</span></div>
+        <h3>MQTT Servers</h3>
+        <div class="server-list">${serverListHtml}</div>
+        <div class="server-add-row">
+          <input type="text" id="newServerName" placeholder="Name" maxlength="20" class="server-input">
+          <input type="text" id="newServerUrl" placeholder="wss://host:port/mqtt" class="server-input server-input-url">
+          <button class="btn btn-sm" onclick="app.addServer()">Add</button>
+        </div>
         <div class="settings-row"><span class="settings-label">Session Expiry</span><span class="settings-value">${Math.floor(MQTT_CONFIG.SESSION_EXPIRY / 86400)} days</span></div>
         <div class="settings-row"><span class="settings-label">Message Expiry</span><span class="settings-value">${Math.floor(MQTT_CONFIG.MESSAGE_EXPIRY / 86400)} days</span></div>
       </div>
@@ -958,7 +975,47 @@ class App {
           <button class="btn btn-secondary btn-sm" onclick="app.exportChatHistory()">Export History</button>
           <button class="btn btn-danger btn-sm" onclick="app.clearAllHistory()">Clear All History</button>
         </div>
+      </div>
+      <div class="settings-group">
+        <h3>Data Backup</h3>
+        <p class="settings-desc">Export or import all data including identity, contacts, history, rooms, and server config.</p>
+        <div class="settings-actions">
+          <button class="btn btn-sm" onclick="app.exportAllData()">Export All Data</button>
+          <button class="btn btn-secondary btn-sm" onclick="app.importAllData()">Import All Data</button>
+        </div>
       </div>`;
+  }
+
+  addServer() {
+    const nameEl = document.getElementById('newServerName');
+    const urlEl = document.getElementById('newServerUrl');
+    const name = nameEl.value.trim();
+    const url = urlEl.value.trim();
+    if (!name || !url) { this.showToast('Name and URL required', 'warning'); return; }
+    if (!url.startsWith('ws://') && !url.startsWith('wss://')) { this.showToast('URL must start with ws:// or wss://', 'warning'); return; }
+    this.mqtt.addServer(name, url);
+    nameEl.value = '';
+    urlEl.value = '';
+    this.renderSettingsInfo();
+    this.showToast(`Server "${name}" added`, 'success');
+  }
+
+  removeServer(id) {
+    const server = this.mqtt.servers.find(s => s.id === id);
+    if (!server) return;
+    if (!confirm(`Delete server "${server.name}"?`)) return;
+    this.mqtt.removeServer(id);
+    this.renderSettingsInfo();
+    this.showToast(`Server "${server.name}" removed`, 'success');
+  }
+
+  switchServer(id) {
+    const server = this.mqtt.servers.find(s => s.id === id);
+    if (!server || id === this.mqtt.activeServerId) return;
+    if (!confirm(`Switch to server "${server.name}"?\nThis will reconnect to the new broker.`)) return;
+    this.mqtt.switchServer(id);
+    this.renderSettingsInfo();
+    this.showToast(`Switched to "${server.name}"`, 'success');
   }
 
   async searchChatHistory() {
@@ -997,6 +1054,162 @@ class App {
     if (this.currentView === 'public') this.renderPublicChat();
     else if (this.currentView === 'private') this.renderPrivateChat(this.currentChatTarget);
     this.showToast('Chat history cleared', 'success');
+  }
+
+  async exportAllData() {
+    try {
+      const identityData = this.identity.exportIdentity();
+      const contactsData = this.contacts.exportContacts();
+      const roomsData = this.roomList;
+      const serversData = this.mqtt.servers;
+      const unreadData = this.unreadCounts;
+      const peopleCacheData = {
+        byCard: this.peopleCache._byCard,
+        byInbox: this.peopleCache._byInbox
+      };
+
+      // Get all conversations
+      const conversations = [];
+      const publicConversations = this.roomList.map(room => ({
+        type: 'public',
+        id: room,
+        name: room
+      }));
+      const privateContacts = this.contacts.getAll().map(c => ({
+        type: 'private',
+        id: c.inboxUuid,
+        name: this.contacts.getDisplayName(c)
+      }));
+      
+      // Export chat history for each conversation (limit to last 1000 messages per conversation)
+      for (const conv of [...publicConversations, ...privateContacts]) {
+        try {
+          const key = this.chatStore.getConversationKey(conv.type, conv.id);
+          const messages = await this.chatStore.getMessages(key, 1000);
+          conversations.push({
+            ...conv,
+            messages: messages.map(m => ({
+              sender: m.senderName,
+              tag: m.senderTag,
+              content: m.content,
+              time: new Date(m.timestamp).toISOString(),
+              type: m.type
+            }))
+          });
+        } catch (e) {
+          console.warn(`Failed to export ${conv.type}/${conv.id}:`, e);
+        }
+      }
+
+      const allData = {
+        version: '1.0',
+        exportDate: new Date().toISOString(),
+        identity: identityData,
+        contacts: contactsData,
+        rooms: roomsData,
+        servers: serversData,
+        unread: unreadData,
+        peopleCache: peopleCacheData,
+        conversations: conversations
+      };
+
+      const blob = new Blob([JSON.stringify(allData, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `popo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      this.showToast('All data exported successfully', 'success');
+    } catch (err) {
+      this.showToast('Export failed: ' + err.message, 'error');
+    }
+  }
+
+  async importAllData() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json';
+    input.onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (!data.version || !data.identity) {
+            throw new Error('Invalid backup file');
+          }
+          
+          if (!confirm(`Import backup from ${new Date(data.exportDate).toLocaleString()}?\nThis will replace all current data!`)) {
+            return;
+          }
+
+          // Import identity
+          await this.identity.importIdentity(data.identity);
+          this.updateIdentityUI();
+
+          // Import contacts
+          if (data.contacts) {
+            const added = this.contacts.importContacts(data.contacts);
+          }
+
+          // Import rooms
+          if (data.rooms) {
+            this.roomList = data.rooms;
+            this.saveRooms();
+            this.renderRoomList();
+          }
+
+          // Import servers
+          if (data.servers) {
+            this.mqtt.servers = data.servers;
+            this.mqtt.saveServers();
+            const active = data.servers.find(s => s.active);
+            if (active) {
+              this.mqtt.switchServer(active.id);
+            }
+          }
+
+          // Import unread counts
+          if (data.unread) {
+            this.unreadCounts = data.unread;
+            this.saveUnread();
+          }
+
+          // Import people cache
+          if (data.peopleCache) {
+            this.peopleCache._byCard = data.peopleCache.byCard || {};
+            this.peopleCache._byInbox = data.peopleCache.byInbox || {};
+            this.peopleCache.save();
+          }
+
+          // Import chat history
+          if (data.conversations) {
+            for (const conv of data.conversations) {
+              const key = this.chatStore.getConversationKey(conv.type, conv.id);
+              for (const msg of conv.messages) {
+                await this.chatStore.saveMessage({
+                  msgId: 'hist_' + crypto.randomUUID(),
+                  conversation: key,
+                  senderName: msg.sender,
+                  senderTag: msg.tag,
+                  content: msg.content,
+                  timestamp: new Date(msg.time).getTime(),
+                  type: msg.type || 'text'
+                });
+              }
+            }
+          }
+
+          this.renderContactsList();
+          this.showToast('All data imported successfully', 'success');
+        } catch (err) {
+          this.showToast('Import failed: ' + err.message, 'error');
+        }
+      };
+      reader.readAsText(file);
+    };
+    input.click();
   }
 
   resetIdentity() {
