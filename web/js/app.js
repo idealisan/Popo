@@ -226,7 +226,7 @@ class App {
     Object.values(panels).forEach(id => document.getElementById(id).style.display = 'none');
     document.getElementById('messageBar').style.display = 'none';
     document.getElementById('chatHeader').style.display = 'none';
-    document.getElementById('roomToolbar').style.display = 'none';
+    this.closeRoomMenu();
 
     if (view === 'public' || view === 'private') {
       document.getElementById(panels.chat).style.display = 'flex';
@@ -247,10 +247,8 @@ class App {
 
   async renderPublicChat() {
     document.getElementById('chatTitle').textContent = `# ${this.currentRoom}`;
-    document.getElementById('roomToolbarName').textContent = this.currentRoom;
     document.getElementById('messageInput').placeholder = `Message #${this.currentRoom}...`;
     document.getElementById('chatArea').innerHTML = '';
-    document.getElementById('roomToolbar').style.display = 'flex';
 
     const conversationKey = this.chatStore.getConversationKey('public', this.currentRoom);
     this.clearUnread(conversationKey);
@@ -266,7 +264,6 @@ class App {
     document.getElementById('chatTitle').textContent = contact ? this.contacts.getDisplayName(contact) : 'Unknown';
     document.getElementById('messageInput').placeholder = `Message ${contact?.defaultName || 'Unknown'}...`;
     document.getElementById('chatArea').innerHTML = '';
-    document.getElementById('roomToolbar').style.display = 'none';
 
     const conversationKey = this.chatStore.getConversationKey('private', targetInboxUuid);
     this.clearUnread(conversationKey);

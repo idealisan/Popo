@@ -86,8 +86,6 @@ body { font-family: var(--font-sans); background: var(--bg-primary); color: var(
 .chat-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .chat-header { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); display: none; align-items: center; justify-content: space-between; }
 .chat-header h2 { font-size: 14px; font-weight: 600; }
-.room-toolbar { display: none; padding: 6px 16px; background: var(--bg-secondary); border-bottom: 1px solid var(--border); align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
-.room-toolbar-label strong { color: var(--accent); }
 .room-menu-wrap { position: relative; }
 .room-menu-btn { font-size: 18px; padding: 2px 6px; }
 .dropdown-menu { position: absolute; right: 0; top: 100%; margin-top: 4px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px; min-width: 140px; box-shadow: var(--shadow); z-index: 1500; }
