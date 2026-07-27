@@ -1,0 +1,235 @@
+/**
+ * MQTT Manager - Handles MQTT 5.0 WebSocket connection and message routing
+ */
+
+const MQTT_CONFIG = {
+  BROKER_URL: 'wss://broker.emqx.io:8084/mqtt',
+  DEFAULT_ROOM: 'default',
+  SESSION_EXPIRY: 2592000,
+  MESSAGE_EXPIRY: 604800,
+  RECONNECT_INTERVAL: 3000,
+  CONNECT_TIMEOUT: 5000
+};
+
+class MQTTManager {
+  constructor() {
+    this.client = null;
+    this.profile = null;
+    this.handlers = new Map();
+    this.connected = false;
+    this.subscribedRooms = new Set();
+  }
+
+  setProfile(profile) {
+    this.profile = profile;
+  }
+
+  on(event, handler) {
+    if (!this.handlers.has(event)) this.handlers.set(event, []);
+    this.handlers.get(event).push(handler);
+  }
+
+  off(event, handler) {
+    const handlers = this.handlers.get(event);
+    if (handlers) {
+      this.handlers.set(event, handlers.filter(h => h !== handler));
+    }
+  }
+
+  emit(event, data) {
+    (this.handlers.get(event) || []).forEach(h => {
+      try { h(data); } catch(e) { console.error('Handler error:', e); }
+    });
+  }
+
+  connect() {
+    if (this.client) this.disconnect();
+
+    const options = {
+      clientId: this.profile.clientId,
+      clean: false,
+      protocolVersion: 5,
+      connectTimeout: MQTT_CONFIG.CONNECT_TIMEOUT,
+      reconnectPeriod: MQTT_CONFIG.RECONNECT_INTERVAL,
+      properties: {
+        sessionExpiryInterval: MQTT_CONFIG.SESSION_EXPIRY
+      },
+      will: {
+        topic: `chat/presence/${this.profile.inboxUuid}`,
+        payload: JSON.stringify({ status: 'offline', timestamp: Date.now() }),
+        qos: 0,
+        retain: false
+      }
+    };
+
+    this.client = mqtt.connect(MQTT_CONFIG.BROKER_URL, options);
+
+    this.client.on('connect', () => {
+      this.connected = true;
+      this.emit('connected');
+      this.publishPresence('online');
+      this.subscribePersonalTopics();
+    });
+
+    this.client.on('message', (topic, payload) => this.handleMessage(topic, payload));
+    this.client.on('error', (err) => this.emit('error', err));
+    this.client.on('close', () => { this.connected = false; this.emit('disconnected'); });
+    this.client.on('reconnect', () => this.emit('reconnecting'));
+  }
+
+  disconnect() {
+    if (this.client) {
+      this.publishPresence('offline');
+      this.client.end(true);
+      this.client = null;
+      this.connected = false;
+    }
+  }
+
+  subscribePersonalTopics() {
+    if (!this.client || !this.connected) return;
+    this.subscribe(`chat/private/${this.profile.inboxUuid}`, { qos: 1 });
+    this.subscribe(`sys/cards/${this.profile.cardUuid}`, { qos: 1 });
+    this.subscribe(`chat/public/${MQTT_CONFIG.DEFAULT_ROOM}`, { qos: 0 });
+    this.subscribedRooms.add(MQTT_CONFIG.DEFAULT_ROOM);
+  }
+
+  subscribeRoom(roomId) {
+    if (!this.client || !this.connected) return;
+    if (this.subscribedRooms.has(roomId)) return;
+    this.subscribe(`chat/public/${roomId}`, { qos: 0 });
+    this.subscribedRooms.add(roomId);
+  }
+
+  unsubscribeRoom(roomId) {
+    if (!this.client || !this.connected) return;
+    this.client.unsubscribe(`chat/public/${roomId}`);
+    this.subscribedRooms.delete(roomId);
+  }
+
+  subscribe(topic, options = {}) {
+    if (!this.client || !this.connected) return;
+    this.client.subscribe(topic, options, (err) => {
+      if (err) this.emit('subscribe_error', { topic, error: err });
+    });
+  }
+
+  publish(topic, payload, options = {}) {
+    if (!this.client || !this.connected) return false;
+    const message = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    this.client.publish(topic, message, options, (err) => {
+      if (err) this.emit('publish_error', { topic, error: err });
+    });
+    return true;
+  }
+
+  publishPresence(status) {
+    this.publish(`chat/presence/${this.profile.inboxUuid}`, {
+      userId: this.profile.inboxUuid,
+      nickname: this.profile.nickname,
+      tag: this.profile.tag,
+      status,
+      timestamp: Date.now()
+    }, { qos: 0 });
+  }
+
+  sendPublicMessage(roomId, content, type = 'text') {
+    const msg = {
+      msgId: 'msg_' + crypto.randomUUID(),
+      senderCard: this.profile.cardUuid,
+      senderName: this.profile.nickname,
+      senderTag: this.profile.tag,
+      roomId,
+      type,
+      content,
+      timestamp: Date.now()
+    };
+    this.publish(`chat/public/${roomId}`, msg, { qos: 0 });
+    return msg;
+  }
+
+  sendPrivateMessage(targetInboxUuid, content, type = 'text') {
+    const msg = {
+      msgId: 'msg_' + crypto.randomUUID(),
+      senderInbox: this.profile.inboxUuid,
+      senderCard: this.profile.cardUuid,
+      senderName: this.profile.nickname,
+      senderTag: this.profile.tag,
+      type,
+      content,
+      timestamp: Date.now()
+    };
+    this.publish(`chat/private/${targetInboxUuid}`, msg, {
+      qos: 1,
+      properties: { messageExpiryInterval: MQTT_CONFIG.MESSAGE_EXPIRY }
+    });
+    return msg;
+  }
+
+  sendCardRequest(targetCardUuid) {
+    const msg = {
+      type: 'CARD_REQUEST',
+      msgId: 'req_' + crypto.randomUUID(),
+      fromName: this.profile.nickname,
+      fromTag: this.profile.tag,
+      fromCardUuid: this.profile.cardUuid,
+      fromInboxUuid: this.profile.inboxUuid,
+      timestamp: Date.now()
+    };
+    this.publish(`sys/cards/${targetCardUuid}`, msg, { qos: 1 });
+    return msg;
+  }
+
+  sendCardAccept(targetCardUuid) {
+    const msg = {
+      type: 'CARD_ACCEPT',
+      msgId: 'acc_' + crypto.randomUUID(),
+      fromName: this.profile.nickname,
+      fromTag: this.profile.tag,
+      myInboxUuid: this.profile.inboxUuid,
+      timestamp: Date.now()
+    };
+    this.publish(`sys/cards/${targetCardUuid}`, msg, { qos: 1 });
+    return msg;
+  }
+
+  sendCardAck(targetInboxUuid) {
+    const msg = {
+      type: 'CARD_ACK',
+      senderInbox: this.profile.inboxUuid,
+      senderName: this.profile.nickname,
+      senderTag: this.profile.tag,
+      content: '[Friend Request Accepted]',
+      timestamp: Date.now()
+    };
+    this.publish(`chat/private/${targetInboxUuid}`, msg, { qos: 1 });
+    return msg;
+  }
+
+  handleMessage(topic, payload) {
+    try {
+      const data = JSON.parse(payload.toString());
+      if (topic.startsWith('chat/presence/')) { this.emit('presence', data); return; }
+      if (topic.startsWith('sys/cards/')) { this.emit('card_message', data); return; }
+      if (topic.startsWith('chat/public/')) {
+        const roomId = topic.split('/').pop();
+        this.emit('public_message', { topic, roomId, data });
+        return;
+      }
+      if (topic.startsWith('chat/private/')) {
+        this.emit('private_message', { topic, data });
+        return;
+      }
+      this.emit('message', { topic, data });
+    } catch (e) {
+      this.emit('parse_error', { topic, error: e });
+    }
+  }
+
+  isConnected() {
+    return this.connected && this.client?.connected;
+  }
+}
+
+window.MQTTManager = MQTTManager;
+window.MQTT_CONFIG = MQTT_CONFIG;

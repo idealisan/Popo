@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Popo - Decentralized Chat</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/mqtt.min.js"></script>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar Overlay (mobile) -->
+    <div id="sidebarOverlay" class="sidebar-overlay" onclick="app.toggleSidebar()"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <h1>Popo</h1>
+        <div class="connection-status">
+          <span id="connectionDot" class="status-dot"></span>
+          <span id="connectionText">Connecting...</span>
+        </div>
+        <div class="identity-bar">
+          <input type="text" id="nicknameInput" placeholder="Nickname" maxlength="20" onchange="app.updateNickname()">
+          <span id="fingerprintBadge" class="fingerprint-badge">#------</span>
+        </div>
+      </div>
+
+      <nav class="nav-section">
+        <div class="nav-label">
+          Rooms
+          <button class="btn-icon nav-add-btn" onclick="app.showCreateRoomModal()" title="Create room">+</button>
+        </div>
+        <div id="navPublic" class="nav-item active" onclick="app.switchRoom('default')">
+          <span class="nav-icon">#</span>
+          <span>default</span>
+        </div>
+        <div id="roomList"></div>
+
+        <div class="nav-label">Contacts</div>
+        <div id="navContacts" class="nav-item" onclick="app.showView('contacts')">
+          <span class="nav-icon">👥</span>
+          <span>Contacts</span>
+        </div>
+        <div id="contactsList"></div>
+
+        <div class="nav-label">System</div>
+        <div id="navSettings" class="nav-item" onclick="app.openSettings()">
+          <span class="nav-icon">⚙️</span>
+          <span>Settings</span>
+        </div>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <div class="mobile-header" style="display:none;">
+        <button class="btn-icon" onclick="app.toggleSidebar()" style="font-size:18px;">&#9776;</button>
+        <h1>Popo</h1>
+      </div>
+      <div id="strangerArea" class="stranger-area"></div>
+
+      <!-- Chat Panel -->
+      <div id="chatPanel" class="chat-panel">
+        <div id="chatHeader" class="chat-header">
+          <h2 id="chatTitle">Public Room</h2>
+          <div class="chat-actions">
+            <button class="btn btn-secondary btn-sm" onclick="app.openAccountModal()">Account</button>
+          </div>
+        </div>
+
+        <div id="roomToolbar" class="room-toolbar">
+          <span class="room-toolbar-label">Room: <strong id="roomToolbarName"></strong></span>
+          <button class="btn btn-secondary btn-sm" onclick="app.exportChatHistory()">Export</button>
+        </div>
+
+        <div id="chatArea" class="chat-area"></div>
+
+        <div id="messageBar" class="message-bar">
+          <input type="text" id="messageInput" placeholder="Type a message...">
+          <button class="btn" onclick="app.sendMessage()">Send</button>
+        </div>
+      </div>
+
+      <!-- Contacts Panel -->
+      <div id="contactsPanel" class="contacts-panel">
+        <div class="contacts-panel-header">
+          <h2>Contacts</h2>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-secondary btn-sm" onclick="app.importContactsFile()">Import</button>
+            <button class="btn btn-secondary btn-sm" onclick="app.exportContacts()">Export</button>
+            <button class="btn btn-secondary btn-sm" onclick="app.openAccountModal()">Account</button>
+          </div>
+        </div>
+        <div class="contacts-search">
+          <input type="text" placeholder="Search contacts..." oninput="app.searchContacts(this.value)">
+        </div>
+        <div id="batchToolbar" class="batch-toolbar" style="display:none;">
+          <span id="batchCount">0 selected</span>
+          <button class="btn btn-sm btn-secondary" onclick="app.batchBlock()">Block</button>
+          <button class="btn btn-sm btn-secondary" onclick="app.batchUnblock()">Unblock</button>
+          <button class="btn btn-sm btn-danger" onclick="app.batchDelete()">Delete</button>
+        </div>
+        <div id="contactsPanelList" class="contacts-container"></div>
+      </div>
+
+      <!-- Settings Panel -->
+      <div id="settingsPanel" class="settings-panel">
+        <h2 style="margin-bottom:16px;">Settings</h2>
+        <div id="settingsInfo"></div>
+        <div class="settings-actions" style="margin-top:16px;">
+          <button class="btn btn-secondary" onclick="app.openAccountModal()">Import/Export Account</button>
+          <button class="btn btn-secondary" onclick="app.exportContacts()">Export Contacts</button>
+          <button class="btn btn-danger" onclick="app.resetIdentity()">Reset Identity</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Account Modal -->
+  <div id="accountModal" class="modal-overlay" onclick="if(event.target===this) app.closeAccountModal()">
+    <div class="modal-content">
+      <h3>Identity Backup</h3>
+      <p>Scan QR or copy JSON to migrate your account.</p>
+      <img id="qrcodeImg" alt="QR Code" style="display:none;">
+      <textarea id="identityJsonText" rows="5" readonly></textarea>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="app.exportIdentity()">Download JSON</button>
+        <button class="btn btn-secondary" onclick="app.importIdentity()">Import from Text</button>
+        <button class="btn" onclick="app.closeAccountModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Card Request Modal -->
+  <div id="cardRequestModal" class="modal-overlay" onclick="if(event.target===this) app.rejectCardRequest()">
+    <div class="modal-content">
+      <h3>Friend Request</h3>
+      <p id="cardRequestFrom" style="font-size:15px;color:var(--accent);font-weight:600;"></p>
+      <p>Accept this friend request?</p>
+      <span id="cardRequestId" style="display:none;"></span>
+      <div class="modal-actions">
+        <button class="btn" onclick="app.acceptCardRequest()">Accept</button>
+        <button class="btn btn-secondary" onclick="app.rejectCardRequest()">Reject</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remark Modal -->
+  <div id="remarkModal" class="modal-overlay" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-content">
+      <h3>Set Remark</h3>
+      <input type="text" id="remarkInput" placeholder="Enter remark (max 30 chars)" maxlength="30" style="width:100%;background:var(--bg-input);border:1px solid var(--border);color:var(--text-primary);padding:10px;border-radius:var(--radius-md);font-size:14px;outline:none;">
+      <div class="modal-actions">
+        <button class="btn" onclick="app.saveRemark()">Save</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('remarkModal').style.display='none'">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Contact Modal -->
+  <div id="deleteContactModal" class="modal-overlay" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-content">
+      <h3>Delete Contact</h3>
+      <p>Remove <strong id="deleteContactName"></strong> from your contacts?</p>
+      <div class="modal-actions">
+        <button class="btn btn-danger" onclick="app.confirmDeleteContact()">Delete</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('deleteContactModal').style.display='none'">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create Room Modal -->
+  <div id="createRoomModal" class="modal-overlay" onclick="if(event.target===this) this.style.display='none'">
+    <div class="modal-content">
+      <h3>Create Room</h3>
+      <p>Enter room name (lowercase, numbers, -, _)</p>
+      <input type="text" id="newRoomInput" placeholder="room-name" maxlength="30"
+             style="width:100%;background:var(--bg-input);border:1px solid var(--border);color:var(--text-primary);padding:10px;border-radius:var(--radius-md);font-size:14px;outline:none;"
+             onkeydown="if(event.key==='Enter') app.createRoom()">
+      <div class="modal-actions">
+        <button class="btn" onclick="app.createRoom()">Create</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('createRoomModal').style.display='none'">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer"></div>
+
+  <!-- Scripts -->
+  <script src="js/identity.js"></script>
+  <script src="js/contacts.js"></script>
+  <script src="js/chat-store.js"></script>
+  <script src="js/mqtt-manager.js"></script>
+  <script src="js/card-exchange.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
