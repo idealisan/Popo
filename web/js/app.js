@@ -939,10 +939,16 @@ class App {
     const serverListHtml = servers.map(s => `
       <div class="server-item ${s.id === activeId ? 'active' : ''}">
         <div class="server-info" onclick="app.switchServer('${s.id}')">
-          <span class="server-name">${this.escapeHtml(s.name)}</span>
+          <div class="server-header">
+            <span class="server-name">${this.escapeHtml(s.name)}</span>
+            ${s.id === activeId ? '<span class="server-status">Active</span>' : ''}
+          </div>
           <span class="server-url">${this.escapeHtml(s.url)}</span>
         </div>
-        <button class="btn-icon server-del-btn" onclick="app.removeServer('${s.id}')" title="Delete" ${servers.length <= 1 ? 'disabled' : ''}>&times;</button>
+        <div class="server-actions">
+          <button class="btn-icon server-test-btn" onclick="app.testServer('${s.id}')" title="Test server" ${s.id === activeId ? 'disabled' : ''}>🔍</button>
+          <button class="btn-icon server-del-btn" onclick="app.removeServer('${s.id}')" title="Delete" ${servers.length <= 1 ? 'disabled' : ''}>&times;</button>
+        </div>
       </div>
     `).join('');
 
@@ -1016,6 +1022,104 @@ class App {
     this.mqtt.switchServer(id);
     this.renderSettingsInfo();
     this.showToast(`Switched to "${server.name}"`, 'success');
+  }
+
+  async testServer(id) {
+    const server = this.mqtt.servers.find(s => s.id === id);
+    if (!server) return;
+    
+    this.showToast(`Testing server "${server.name}"...`, 'info');
+    
+    // Save original server
+    const originalServerId = this.mqtt.activeServerId;
+    const originalServerUrl = this.mqtt.getActiveServer().url;
+    
+    try {
+      // Temporarily switch to test server
+      this.mqtt.servers.forEach(s => s.active = (s.id === id));
+      this.mqtt.activeServerId = id;
+      MQTT_CONFIG.BROKER_URL = server.url;
+      
+      // Disconnect and connect to test server
+      this.mqtt.disconnect();
+      
+      // Set up test message handler
+      return new Promise((resolve, reject) => {
+        const testMsgId = 'test_' + crypto.randomUUID();
+        let timeout;
+        
+        const testHandler = (data) => {
+          if (data.msgId === testMsgId) {
+            clearTimeout(timeout);
+            this.mqtt.off('test_response', testHandler);
+            this.showToast(`Server "${server.name}" test successful!`, 'success');
+            resolve(true);
+          }
+        };
+        
+        this.mqtt.on('test_response', testHandler);
+        
+        // Connect to test server
+        this.mqtt.setProfile(this.identity.profile);
+        this.mqtt.connect();
+        
+        // Wait for connection
+        const connectTimeout = setTimeout(() => {
+          this.mqtt.off('test_response', testHandler);
+          reject(new Error('Connection timeout'));
+        }, 5000);
+        
+        // Once connected, send test message
+        this.mqtt.on('connected', () => {
+          clearTimeout(connectTimeout);
+          
+          // Subscribe to test topic
+          this.mqtt.subscribe('test/response');
+          
+          // Send test message
+          const testMsg = {
+            msgId: testMsgId,
+            type: 'test',
+            content: 'ping',
+            timestamp: Date.now()
+          };
+          
+          // Publish to a test topic
+          this.mqtt.publish('test/ping', JSON.stringify(testMsg), { qos: 1 });
+          
+          // Wait for response with timeout
+          timeout = setTimeout(() => {
+            this.mqtt.off('test_response', testHandler);
+            reject(new Error('Test message timeout'));
+          }, 3000);
+        });
+        
+        // Handle connection failure
+        this.mqtt.on('error', (error) => {
+          clearTimeout(connectTimeout);
+          clearTimeout(timeout);
+          this.mqtt.off('test_response', testHandler);
+          reject(error);
+        });
+      });
+      
+    } catch (error) {
+      this.showToast(`Server test failed: ${error.message}`, 'error');
+      reject(error);
+    } finally {
+      // Restore original server
+      this.mqtt.servers.forEach(s => s.active = (s.id === originalServerId));
+      this.mqtt.activeServerId = originalServerId;
+      MQTT_CONFIG.BROKER_URL = originalServerUrl;
+      
+      // Reconnect to original server
+      this.mqtt.disconnect();
+      this.mqtt.setProfile(this.identity.profile);
+      this.mqtt.connect();
+      
+      // Refresh UI
+      this.renderSettingsInfo();
+    }
   }
 
   async searchChatHistory() {

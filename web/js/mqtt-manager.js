@@ -123,6 +123,7 @@ class MQTTManager {
       this.emit('connected');
       this.publishPresence('online');
       this.subscribePersonalTopics();
+      this.subscribeTestTopics();
     });
 
     this.client.on('message', (topic, payload) => this.handleMessage(topic, payload));
@@ -131,9 +132,22 @@ class MQTTManager {
     this.client.on('reconnect', () => this.emit('reconnecting'));
   }
 
+  subscribeTestTopics() {
+    if (this.client && this.connected) {
+      this.client.subscribe('test/response', { qos: 0 });
+    }
+  }
+
+  unsubscribeTestTopics() {
+    if (this.client) {
+      this.client.unsubscribe('test/response');
+    }
+  }
+
   disconnect() {
     if (this.client) {
       this.publishPresence('offline');
+      this.unsubscribeTestTopics();
       this.client.end(true);
       this.client = null;
       this.connected = false;
@@ -265,6 +279,7 @@ class MQTTManager {
       const data = JSON.parse(payload.toString());
       if (topic.startsWith('chat/presence/')) { this.emit('presence', data); return; }
       if (topic.startsWith('sys/cards/')) { this.emit('card_message', data); return; }
+      if (topic.startsWith('test/response')) { this.emit('test_response', data); return; }
       if (topic.startsWith('chat/public/')) {
         const roomId = topic.split('/').pop();
         this.emit('public_message', { topic, roomId, data });

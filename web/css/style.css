@@ -156,12 +156,16 @@ body { font-family: var(--font-sans); background: var(--bg-primary); color: var(
 
 /* Server list */
 .server-list { margin-bottom: 12px; }
-.server-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--radius-md); margin-bottom: 4px; background: var(--bg-secondary); cursor: pointer; transition: background 0.15s; }
+.server-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: var(--radius-md); margin-bottom: 4px; background: var(--bg-secondary); cursor: pointer; transition: all 0.15s; }
 .server-item:hover { background: var(--bg-hover); }
-.server-item.active { background: var(--accent-soft); color: var(--accent); }
-.server-info { flex: 1; }
+.server-item.active { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent); }
+.server-header { display: flex; align-items: center; gap: 8px; }
 .server-name { font-size: 12px; font-weight: 500; }
+.server-status { background: var(--success); color: white; font-size: 9px; padding: 2px 6px; border-radius: 10px; font-weight: 600; }
 .server-url { font-size: 10px; color: var(--text-muted); }
+.server-actions { display: flex; gap: 6px; }
+.server-test-btn { opacity: 0.7; padding: 2px 6px; font-size: 14px; transition: opacity 0.15s; }
+.server-item:hover .server-test-btn { opacity: 1; }
 .server-del-btn { opacity: 0; padding: 2px 6px; font-size: 14px; transition: opacity 0.15s; }
 .server-item:hover .server-del-btn { opacity: 1; }
 .server-add-row { display: flex; gap: 6px; margin-bottom: 8px; }
