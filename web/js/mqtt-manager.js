@@ -2,7 +2,7 @@
  * MQTT Manager - Handles MQTT 5.0 WebSocket connection and message routing
  */
 
-const MQTT_CONFIG = {
+let MQTT_CONFIG = {
   BROKER_URL: 'wss://broker.emqx.io:8084/mqtt',
   DEFAULT_ROOM: 'default',
   SESSION_EXPIRY: 2592000,
@@ -22,6 +22,7 @@ class MQTTManager {
     this.handlers = new Map();
     this.connected = false;
     this.subscribedRooms = new Set();
+    this.subscribedPairTopics = new Set();
     this.servers = this.loadServers();
     this.activeServerId = this.servers.find(s => s.active)?.id || this.servers[0]?.id;
     MQTT_CONFIG.BROKER_URL = this.getActiveServer()?.url || MQTT_CONFIG.BROKER_URL;
@@ -160,6 +161,23 @@ class MQTTManager {
     this.subscribe(`sys/cards/${this.profile.cardUuid}`, { qos: 1 });
     this.subscribe(`chat/public/${MQTT_CONFIG.DEFAULT_ROOM}`, { qos: 0 });
     this.subscribedRooms.add(MQTT_CONFIG.DEFAULT_ROOM);
+    this.subscribedPairTopics.forEach(topic => this.subscribe(topic, { qos: 1 }));
+  }
+
+  subscribePairTopic(pairTopic) {
+    if (!pairTopic) return;
+    this.subscribedPairTopics.add(pairTopic);
+    if (this.client && this.connected) {
+      this.subscribe(pairTopic, { qos: 1 });
+    }
+  }
+
+  unsubscribePairTopic(pairTopic) {
+    if (!pairTopic) return;
+    this.subscribedPairTopics.delete(pairTopic);
+    if (this.client && this.connected) {
+      this.client.unsubscribe(pairTopic);
+    }
   }
 
   subscribeRoom(roomId) {
@@ -242,35 +260,58 @@ class MQTTManager {
       fromTag: this.profile.tag,
       fromCardUuid: this.profile.cardUuid,
       fromInboxUuid: this.profile.inboxUuid,
+      fromPubKey: this.profile.publicKey || '',
       timestamp: Date.now()
     };
     this.publish(`sys/cards/${targetCardUuid}`, msg, { qos: 1 });
     return msg;
   }
 
-  sendCardAccept(targetCardUuid) {
+  sendCardAccept(targetCardUuid, encryptedSeed, fromName, fromTag, fromCardUuid) {
     const msg = {
       type: 'CARD_ACCEPT',
       msgId: 'acc_' + crypto.randomUUID(),
-      fromName: this.profile.nickname,
-      fromTag: this.profile.tag,
+      fromName: fromName || this.profile.nickname,
+      fromTag: fromTag || this.profile.tag,
+      fromCardUuid: fromCardUuid || this.profile.cardUuid,
       myInboxUuid: this.profile.inboxUuid,
+      encryptedSeed: encryptedSeed,
       timestamp: Date.now()
     };
     this.publish(`sys/cards/${targetCardUuid}`, msg, { qos: 1 });
     return msg;
   }
 
-  sendCardAck(targetInboxUuid) {
+  sendCardAckOnPair(pairTopic) {
     const msg = {
       type: 'CARD_ACK',
+      msgId: 'ack_' + crypto.randomUUID(),
       senderInbox: this.profile.inboxUuid,
+      senderCard: this.profile.cardUuid,
       senderName: this.profile.nickname,
       senderTag: this.profile.tag,
       content: '[Friend Request Accepted]',
       timestamp: Date.now()
     };
-    this.publish(`chat/private/${targetInboxUuid}`, msg, { qos: 1 });
+    this.publish(pairTopic, msg, { qos: 1 });
+    return msg;
+  }
+
+  sendPairMessage(pairTopic, content, type = 'text') {
+    const msg = {
+      msgId: 'msg_' + crypto.randomUUID(),
+      senderInbox: this.profile.inboxUuid,
+      senderCard: this.profile.cardUuid,
+      senderName: this.profile.nickname,
+      senderTag: this.profile.tag,
+      type,
+      content,
+      timestamp: Date.now()
+    };
+    this.publish(pairTopic, msg, {
+      qos: 1,
+      properties: { messageExpiryInterval: MQTT_CONFIG.MESSAGE_EXPIRY }
+    });
     return msg;
   }
 
@@ -283,6 +324,10 @@ class MQTTManager {
       if (topic.startsWith('chat/public/')) {
         const roomId = topic.split('/').pop();
         this.emit('public_message', { topic, roomId, data });
+        return;
+      }
+      if (topic.startsWith('chat/pair/')) {
+        this.emit('pair_message', { topic, data });
         return;
       }
       if (topic.startsWith('chat/private/')) {

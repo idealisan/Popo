@@ -69,6 +69,7 @@ class App {
     this.mqtt.on('connected', () => {
       this.updateConnectionStatus(true);
       this.showToast('Connected', 'success');
+      this.subscribeExistingPairTopics();
       this.retryPendingMessages();
     });
 
@@ -88,6 +89,27 @@ class App {
       } else {
         this.incrementUnread(conversationKey);
       }
+    });
+
+    this.mqtt.on('pair_message', async (data) => {
+      const msg = data.data;
+      const topic = data.topic;
+      if (await this.chatStore.hasMessage(msg.msgId)) return;
+      const contact = this.contacts.getAll().find(c => c.pairTopic === topic);
+      if (!contact) return;
+      if (this.contacts.isBlocked(contact.inboxUuid)) return;
+      this.peopleCache.update(msg.senderCard || '', contact.inboxUuid, msg.senderName, msg.senderTag);
+      if (msg.type === 'CARD_ACK') return;
+      const conversationKey = this.chatStore.getConversationKey('private', contact.inboxUuid);
+      msg.conversation = conversationKey;
+      await this.chatStore.saveMessage(msg);
+      this.contacts.updateLastMessage(contact.inboxUuid, msg.content, msg.timestamp);
+      if (this.currentView === 'private' && this.currentChatTarget === contact.inboxUuid) {
+        this.appendMessage(msg, false);
+      } else {
+        this.incrementUnread(conversationKey);
+      }
+      this.renderContactsList();
     });
 
     this.mqtt.on('private_message', async (data) => {
@@ -140,6 +162,13 @@ class App {
     });
     window.addEventListener('card-received-reject', (e) => {
       this.showToast(`${e.detail.fromName} rejected your friend request`, 'warning');
+      this.renderContactsList();
+    });
+    window.addEventListener('card-accepted', (e) => {
+      this.showToast(`You are now friends with ${e.detail.contactName}`, 'success');
+      this.renderContactsList();
+    });
+    window.addEventListener('card-ack-received', (e) => {
       this.renderContactsList();
     });
 
@@ -364,7 +393,13 @@ class App {
       this.chatStore.saveMessage(msg);
       this.appendMessage(msg, true);
     } else if (this.currentView === 'private' && this.currentChatTarget) {
-      const msg = this.mqtt.sendPrivateMessage(this.currentChatTarget, content);
+      const contact = this.contacts.get(this.currentChatTarget);
+      let msg;
+      if (contact && contact.pairTopic) {
+        msg = this.mqtt.sendPairMessage(contact.pairTopic, content);
+      } else {
+        msg = this.mqtt.sendPrivateMessage(this.currentChatTarget, content);
+      }
       const key = this.chatStore.getConversationKey('private', this.currentChatTarget);
       msg.conversation = key;
       this.chatStore.saveMessage(msg);
@@ -390,6 +425,15 @@ class App {
       timestamp: Date.now()
     };
     await this.chatStore.savePendingMessage(msg);
+  }
+
+  subscribeExistingPairTopics() {
+    const contacts = this.contacts.getAll();
+    for (const c of contacts) {
+      if (c.pairTopic) {
+        this.mqtt.subscribePairTopic(c.pairTopic);
+      }
+    }
   }
 
   async retryPendingMessages() {
@@ -885,28 +929,17 @@ class App {
     this.renderContactsList(); // This will show the pending requests section
   }
 
-  acceptPendingRequest(msgId) {
+  async acceptPendingRequest(msgId) {
     const request = this.cardExchange.pendingRequests.get(msgId);
     if (!request) return;
-    
-    this.cardExchange.acceptRequest(msgId);
-    this.showToast(`You are now friends with ${request.fromName}`, 'success');
+    const ok = await this.cardExchange.acceptRequest(msgId);
+    if (!ok) this.showToast('Failed to accept request', 'error');
     this.renderContactsList();
   }
 
   rejectPendingRequest(msgId) {
     const request = this.cardExchange.pendingRequests.get(msgId);
     if (!request) return;
-    
-    // Send rejection message to the requester
-    this.mqtt.publish(`sys/cards/${request.fromCardUuid}`, JSON.stringify({
-      type: 'CARD_REJECT',
-      msgId: 'rej_' + crypto.randomUUID(),
-      fromName: this.identity.profile.nickname,
-      fromTag: this.identity.profile.tag,
-      fromCardUuid: this.identity.profile.cardUuid,
-      timestamp: Date.now()
-    }), { qos: 1 });
     
     this.cardExchange.rejectRequest(msgId);
     this.showToast(`Rejected friend request from ${request.fromName}`, 'warning');
@@ -1101,6 +1134,7 @@ class App {
         <div class="settings-row"><span class="settings-label">Card UUID</span><span class="settings-value mono">${p.cardUuid}</span></div>
         <div class="settings-row"><span class="settings-label">Client ID</span><span class="settings-value mono">${p.clientId}</span></div>
         <div class="settings-row"><span class="settings-label">Contacts</span><span class="settings-value">${this.contacts.getAll().length}</span></div>
+        <div class="settings-row"><span class="settings-label">Key Exchange</span><span class="settings-value">${p.publicKey ? 'RSA-2048 ✓' : 'Not generated'}</span></div>
         <div class="settings-row"><span class="settings-label">Created</span><span class="settings-value">${new Date(p.createdAt).toLocaleString()}</span></div>
       </div>
       <div class="settings-group">

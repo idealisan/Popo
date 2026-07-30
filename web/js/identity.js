@@ -1,8 +1,7 @@
 /**
  * Identity Module - Manages user identity (UUID, fingerprint, local storage)
  */
-
-const STORAGE_KEYS = {
+let STORAGE_KEYS = {
   PROFILE: 'popo_profile',
   CONTACTS: 'popo_contacts',
   CHAT_HISTORY: 'popo_chat_history',
@@ -37,12 +36,53 @@ class IdentityManager {
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(this.profile));
   }
 
+  async generateKeyPair() {
+    return await crypto.subtle.generateKey(
+        {
+          name: 'RSA-OAEP',
+          modulusLength: 2048,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256'
+        },
+        true,
+        ['encrypt', 'decrypt']
+    );
+  }
+
+  async exportPublicKey(publicKey) {
+    const spki = await crypto.subtle.exportKey('spki', publicKey);
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(spki)));
+    return '-----BEGIN PUBLIC KEY-----\n' + b64.match(/.{1,64}/g).join('\n') + '\n-----END PUBLIC KEY-----';
+  }
+
+  async exportPrivateKey(privateKey) {
+    const pkcs8 = await crypto.subtle.exportKey('pkcs8', privateKey);
+    const b64 = btoa(String.fromCharCode(...new Uint8Array(pkcs8)));
+    return '-----BEGIN PRIVATE KEY-----\n' + b64.match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----';
+  }
+
+  async importPublicKey(pem) {
+    const b64 = pem.replace(/-----BEGIN PUBLIC KEY-----|\n|-----END PUBLIC KEY-----/g, '');
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return await crypto.subtle.importKey('spki', bytes, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['encrypt']);
+  }
+
+  async importPrivateKey(pem) {
+    const b64 = pem.replace(/-----BEGIN PRIVATE KEY-----|\n|-----END PRIVATE KEY-----/g, '');
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    return await crypto.subtle.importKey('pkcs8', bytes, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['decrypt']);
+  }
+
   async generateNewProfile() {
     const inboxUuid = 'inbox_' + crypto.randomUUID();
     const cardUuid = 'card_' + crypto.randomUUID();
     const clientId = 'client_' + crypto.randomUUID();
     const nickname = 'User' + Math.floor(Math.random() * 8999 + 1000);
     const tag = await this.calculateFingerprint(inboxUuid);
+
+    const keyPair = await this.generateKeyPair();
+    const publicKeyPem = await this.exportPublicKey(keyPair.publicKey);
+    const privateKeyPem = await this.exportPrivateKey(keyPair.privateKey);
 
     return {
       version: '1.0',
@@ -51,6 +91,8 @@ class IdentityManager {
       inboxUuid,
       cardUuid,
       clientId,
+      publicKey: publicKeyPem,
+      privateKey: privateKeyPem,
       createdAt: Date.now()
     };
   }
@@ -125,6 +167,8 @@ class IdentityManager {
       inboxUuid: this.profile.inboxUuid,
       cardUuid: this.profile.cardUuid,
       clientId: this.profile.clientId,
+      publicKey: this.profile.publicKey,
+      privateKey: this.profile.privateKey,
       createdAt: this.profile.createdAt
     };
   }
@@ -141,8 +185,16 @@ class IdentityManager {
       inboxUuid: data.inboxUuid,
       cardUuid: data.cardUuid,
       clientId: data.clientId,
+      publicKey: data.publicKey || '',
+      privateKey: data.privateKey || '',
       createdAt: data.createdAt || Date.now()
     };
+    if (!this.profile.publicKey || !this.profile.privateKey) {
+      console.warn('Identity imported without RSA keys - regenerating');
+      const keyPair = await this.generateKeyPair();
+      this.profile.publicKey = await this.exportPublicKey(keyPair.publicKey);
+      this.profile.privateKey = await this.exportPrivateKey(keyPair.privateKey);
+    }
     this.saveProfile();
     return this.profile;
   }

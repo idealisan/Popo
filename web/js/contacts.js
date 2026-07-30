@@ -35,6 +35,8 @@ class ContactsManager {
       tag: contact.tag || '',
       defaultName: contact.defaultName || 'Unknown',
       remark: contact.remark || '',
+      pairTopic: contact.pairTopic || '',
+      publicKey: contact.publicKey || '',
       addedAt: Date.now(),
       isBlocked: false,
       lastMessage: null,
@@ -59,7 +61,7 @@ class ContactsManager {
     const contact = this.get(inboxUuid);
     if (!contact) return false;
     const safeUpdates = {};
-    const allowed = ['remark', 'isBlocked', 'defaultName', 'tag', 'cardUuid', 'lastMessage', 'lastMessageTime'];
+    const allowed = ['remark', 'isBlocked', 'defaultName', 'tag', 'cardUuid', 'pairTopic', 'publicKey', 'lastMessage', 'lastMessageTime'];
     for (const key of allowed) {
       if (key in updates) safeUpdates[key] = updates[key];
     }
@@ -161,6 +163,8 @@ class ContactsManager {
           tag: contact.tag || '',
           defaultName: contact.defaultName || 'Unknown',
           remark: contact.remark || '',
+          pairTopic: contact.pairTopic || '',
+          publicKey: contact.publicKey || '',
           addedAt: contact.addedAt || Date.now(),
           isBlocked: contact.isBlocked || false,
           lastMessage: contact.lastMessage || null,
