@@ -223,6 +223,23 @@ class App {
         badge.remove();
       }
     });
+    this.updateNavUnreadDots();
+  }
+
+  updateNavUnreadDots() {
+    const defaultKey = this.chatStore.getConversationKey('public', MQTT_CONFIG.DEFAULT_ROOM);
+    const defaultUnread = this.getUnread(defaultKey) > 0;
+    const navIcon = document.querySelector('#navPublic .nav-icon');
+    if (navIcon) {
+      let dot = navIcon.querySelector('.unread-dot');
+      if (defaultUnread && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'unread-dot';
+        navIcon.appendChild(dot);
+      } else if (!defaultUnread && dot) {
+        dot.remove();
+      }
+    }
   }
 
   // ===== UI =====
@@ -554,10 +571,13 @@ class App {
         const preview = c.lastMessage ? this.escapeHtml(c.lastMessage.substring(0, 30)) : '';
         const avatarColor = this.identity.getAvatarColor(c.cardUuid);
         const avatarInitials = this.identity.getAvatarInitials(c.defaultName);
+        const convKey = this.chatStore.getConversationKey('private', c.inboxUuid);
+        const hasUnread = this.getUnread(convKey) > 0;
         return `
           <div class="contact-item" data-inbox="${c.inboxUuid}">
             <div class="contact-avatar ${online ? 'online' : ''}" style="background-color: ${avatarColor}; color: white; font-weight: 600; font-size: 11px;">
               ${avatarInitials}
+              ${hasUnread ? '<span class="unread-dot"></span>' : ''}
             </div>
             <div class="contact-info">
               <div class="contact-name">${this.escapeHtml(name)} <span class="msg-tag" style="font-size:9px;">#${tag}</span></div>
@@ -865,13 +885,16 @@ class App {
   renderRoomList() {
     const list = document.getElementById('roomList');
     const extraRooms = this.roomList.filter(r => r !== MQTT_CONFIG.DEFAULT_ROOM);
-    list.innerHTML = extraRooms.map(room => `
+    list.innerHTML = extraRooms.map(room => {
+      const convKey = this.chatStore.getConversationKey('public', room);
+      const hasUnread = this.getUnread(convKey) > 0;
+      return `
       <div class="room-item ${room === this.currentRoom ? 'active' : ''}" data-room="${room}">
-        <span class="room-icon">#</span>
+        <span class="room-icon">#${hasUnread ? '<span class="unread-dot"></span>' : ''}</span>
         <span class="room-name">${this.escapeHtml(room)}</span>
         <button class="btn-icon room-remove" data-room="${room}" title="Leave room">×</button>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
 
     list.querySelectorAll('.room-item').forEach(el => {
       el.addEventListener('click', (e) => {
