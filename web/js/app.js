@@ -240,6 +240,38 @@ class App {
         dot.remove();
       }
     }
+    document.querySelectorAll('.contact-item').forEach(el => {
+      const inbox = el.dataset.inbox;
+      if (!inbox) return;
+      const convKey = this.chatStore.getConversationKey('private', inbox);
+      const hasUnread = this.getUnread(convKey) > 0;
+      const avatar = el.querySelector('.contact-avatar');
+      if (!avatar) return;
+      let dot = avatar.querySelector('.unread-dot');
+      if (hasUnread && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'unread-dot';
+        avatar.appendChild(dot);
+      } else if (!hasUnread && dot) {
+        dot.remove();
+      }
+    });
+    document.querySelectorAll('.room-item').forEach(el => {
+      const room = el.dataset.room;
+      if (!room) return;
+      const convKey = this.chatStore.getConversationKey('public', room);
+      const hasUnread = this.getUnread(convKey) > 0;
+      const icon = el.querySelector('.room-icon');
+      if (!icon) return;
+      let dot = icon.querySelector('.unread-dot');
+      if (hasUnread && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'unread-dot';
+        icon.appendChild(dot);
+      } else if (!hasUnread && dot) {
+        dot.remove();
+      }
+    });
   }
 
   // ===== UI =====
