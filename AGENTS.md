@@ -1,6 +1,21 @@
 # AGENTS.md
 
-Popo — a backend-free, decentralized MQTT-over-WebSocket chat app. Everything lives in `web/`; the two root `.md` files are spec/transcript docs (in Chinese; the user communicates in Chinese, app UI is English).
+Popo — a backend-free, decentralized MQTT-over-WebSocket chat app. Everything lives in `web/`; the two root `.md` files are spec/transcript docs (in Chinese; the user communicates in Chinese, app UI is English). A native Android version lives in `android/` (Kotlin + Jetpack Compose), mirroring the web app.
+
+## Android (android/)
+- 原生 Kotlin + Jetpack Compose，镜像 web 版功能（公开房间 / 私聊 / 联系人 / 名片交换 / MQTT）。栈：JDK 17、Gradle 8.5、AGP 8.2.2、Kotlin 1.9.22 + compose-compiler 1.5.8、Room 2.6.1 (KSP)、Paho v5 (`org.eclipse.paho.mqttv5.client:1.2.5`)、ZXing core 3.5.3。minSdk 26 / target 34。
+- 无测试、无 lint；验证方式是本地编译 APK + GitHub Actions 产物人工安装检查。
+- **本机是 arm64 服务器**：Google 的 `aapt2` 只有 x86_64，编译必须用 `android/tmp/arm64-bt/aapt2`（Commit451/android-arm-build-tools 的 arm64 版本），通过 `android/tmp/gradle-home/gradle.properties` 里的 `android.aapt2FromMavenOverride` 生效。工具链全部在项目内 `android/tmp/`（已被 .gitignore 排除），编译命令：
+  ```
+  cd android && export JAVA_HOME="$PWD/tmp/jdk-17.0.9+9" && export PATH="$JAVA_HOME/bin:$PATH" \
+    && export GRADLE_USER_HOME="$PWD/tmp/gradle-home" \
+    && ./gradlew :app:assembleDebug   # 或 assembleRelease
+  ```
+- 结构：`app/src/main/java/com/popo/chat/` 下 `data/`（Room + SharedPreferences）、`identity/`（RSA-OAEP/指纹）、`mqtt/`（MqttManager + CardExchange）、`util/`（导出/分享）、`ui/`（AppViewModel 控制器 + Compose 界面）。
+- MQTT 协议不变式与 web 版一致（见下），但注意：Android 端会持久化 session、支持离线队列（`pendingMessages`）。
+- 发布签名：`android/popo-release.keystore`（别名 popo，密码在 `android/keystore.properties`）——**有意提交到仓库**（用户选择），Release 签名稳定、CI 无需 secrets。`keystore.properties` 缺失时 release 回退用 debug 签名。
+- 部署：GitHub Actions `.github/workflows/android-release.yml`，**仅在 Release 发布（published）时**构建 `assembleRelease` 并把 APK 附到该 Release；push/PR 从不触发。
+
 
 ## Runtime & verification
 - Pure static frontend: **no build step, no tests, no linter, no CI**. Verification is manual browser testing. `package.json` exists only for wrangler (Cloudflare Workers deployment).
