@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.popo.chat.data.Contact
 import com.popo.chat.ui.AppDialog
 import com.popo.chat.ui.AppViewModel
-import com.popo.chat.ui.View
 import com.popo.chat.ui.components.Avatar
 import com.popo.chat.ui.components.SectionLabel
 import com.popo.chat.ui.components.UnreadBadge
@@ -127,16 +126,16 @@ fun ContactsScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState) {
                         text = "See all",
                         color = PopoPrimary,
                         fontSize = 12.sp,
-                        modifier = Modifier.clickable { vm.switchView(View.STRANGERS) }
+                        modifier = Modifier.clickable { vm.showStrangers() }
                     )
                 })
             }
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { vm.switchView(View.STRANGERS) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { vm.showStrangers() }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Person, contentDescription = null, tint = PopoSubText, modifier = Modifier.size(22.dp))

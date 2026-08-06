@@ -32,7 +32,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-enum class View { PUBLIC, PRIVATE, CONTACTS, SETTINGS, STRANGERS }
+/** Bottom navigation tabs. */
+enum class View { CHAT, CONTACTS, SETTINGS }
+
+/** Sub-state within the Chat tab. */
+enum class ChatView { CHATS, PUBLIC, PRIVATE }
 
 /** iOS-style Settings sub-pages (pushed from the grouped main list). */
 enum class SettingsPage { PROFILE, IDENTITY, SERVERS, DATA, ABOUT }
@@ -50,7 +54,9 @@ data class UiState(
     val connected: Boolean = false,
     val connecting: Boolean = true,
     val connectionText: String = "Connecting...",
-    val view: View = View.PUBLIC,
+    val view: View = View.CHAT,
+    val chatView: ChatView = ChatView.PUBLIC,
+    val showStrangers: Boolean = false,
     val currentRoom: String = MqttManager.DEFAULT_ROOM,
     val currentChatTarget: String? = null,
     val rooms: List<String> = listOf(MqttManager.DEFAULT_ROOM),
@@ -197,7 +203,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         val convKey = conversationKey("public", roomId)
         db.messageDao().insert(toEntity(data, convKey))
-        if (_state.value.view == View.PUBLIC && _state.value.currentRoom == roomId) {
+        if (_state.value.chatView == ChatView.PUBLIC && _state.value.currentRoom == roomId) {
             refreshMessages()
         } else {
             incrementUnread(convKey)
@@ -235,7 +241,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val contact = getContact(senderInbox)
         if (contact != null) {
             updateLastMessage(contact, data.optString("content", ""), data.optLong("timestamp", System.currentTimeMillis()))
-            if (_state.value.view == View.PRIVATE && _state.value.currentChatTarget == senderInbox) {
+            if (_state.value.chatView == ChatView.PRIVATE && _state.value.currentChatTarget == senderInbox) {
                 refreshMessages()
             } else {
                 incrementUnread(convKey)
@@ -260,7 +266,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val convKey = conversationKey("private", contact.inboxUuid)
         db.messageDao().insert(toEntity(data, convKey))
         updateLastMessage(contact, data.optString("content", ""), data.optLong("timestamp", System.currentTimeMillis()))
-        if (_state.value.view == View.PRIVATE && _state.value.currentChatTarget == contact.inboxUuid) {
+        if (_state.value.chatView == ChatView.PRIVATE && _state.value.currentChatTarget == contact.inboxUuid) {
             refreshMessages()
         } else {
             incrementUnread(convKey)
@@ -303,13 +309,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val profile = identity.profile ?: return@launch
-            when (s.view) {
-                View.PUBLIC -> {
+            when (s.chatView) {
+                ChatView.PUBLIC -> {
                     val msg = mqtt.sendPublicMessage(s.currentRoom, text)
                     db.messageDao().insert(toEntity(msg, conversationKey("public", s.currentRoom)))
-                    if (_state.value.view == View.PUBLIC) refreshMessages()
+                    if (_state.value.chatView == ChatView.PUBLIC) refreshMessages()
                 }
-                View.PRIVATE -> {
+                ChatView.PRIVATE -> {
                     val target = s.currentChatTarget ?: return@launch
                     val contact = getContact(target)
                     val msg = if (contact != null && contact.pairTopic.isNotBlank()) {
@@ -318,10 +324,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         mqtt.sendPrivateMessage(target, text)
                     }
                     db.messageDao().insert(toEntity(msg, conversationKey("private", target)))
-                    if (_state.value.view == View.PRIVATE) refreshMessages()
+                    if (_state.value.chatView == ChatView.PRIVATE) refreshMessages()
                     contact?.let { updateLastMessage(it, text, System.currentTimeMillis()) }
                 }
-                else -> {}
+                ChatView.CHATS -> return@launch
             }
         }
     }
@@ -332,9 +338,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             db.pendingMessageDao().insert(
                 PendingMessageEntity(
                     msgId = "pending_" + UUID.randomUUID(),
-                    targetView = s.view.name,
-                    targetRoom = if (s.view == View.PUBLIC) s.currentRoom else "",
-                    targetInbox = if (s.view == View.PRIVATE) s.currentChatTarget ?: "" else "",
+                    targetView = if (s.chatView == ChatView.PRIVATE) "PRIVATE" else "PUBLIC",
+                    targetRoom = if (s.chatView == ChatView.PUBLIC) s.currentRoom else "",
+                    targetInbox = if (s.chatView == ChatView.PRIVATE) s.currentChatTarget ?: "" else "",
                     pairTopic = contactsStore.firstOrNull { it.inboxUuid == s.currentChatTarget }?.pairTopic ?: "",
                     content = content,
                     type = "offline_queue",
@@ -352,7 +358,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (p.targetView == "PUBLIC") {
                     val msg = mqtt.sendPublicMessage(p.targetRoom.ifBlank { MqttManager.DEFAULT_ROOM }, p.content)
                     db.messageDao().insert(toEntity(msg, conversationKey("public", p.targetRoom.ifBlank { MqttManager.DEFAULT_ROOM })))
-                    if (_state.value.view == View.PUBLIC && _state.value.currentRoom == p.targetRoom) refreshMessages()
+                    if (_state.value.chatView == ChatView.PUBLIC && _state.value.currentRoom == p.targetRoom) refreshMessages()
                 } else if (p.targetView == "PRIVATE") {
                     val msg = if (p.pairTopic.isNotBlank()) {
                         mqtt.sendPairMessage(p.pairTopic, p.content)
@@ -360,7 +366,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         mqtt.sendPrivateMessage(p.targetInbox, p.content)
                     }
                     db.messageDao().insert(toEntity(msg, conversationKey("private", p.targetInbox)))
-                    if (_state.value.view == View.PRIVATE && _state.value.currentChatTarget == p.targetInbox) refreshMessages()
+                    if (_state.value.chatView == ChatView.PRIVATE && _state.value.currentChatTarget == p.targetInbox) refreshMessages()
                 }
                 db.pendingMessageDao().remove(p.msgId)
             } catch (_: Exception) {
@@ -457,7 +463,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             contactsStore.removeAll { it.inboxUuid == inboxUuid }
             persistContacts()
             _dialog.value = AppDialog.None
-            if (_state.value.view == View.PRIVATE && _state.value.currentChatTarget == inboxUuid) {
+            if (_state.value.chatView == ChatView.PRIVATE && _state.value.currentChatTarget == inboxUuid) {
                 showContacts()
             }
         }
@@ -519,14 +525,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ===== Rooms =====
 
     fun switchRoom(roomId: String) {
-        if (_state.value.currentRoom == roomId && _state.value.view == View.PUBLIC) return
+        if (_state.value.currentRoom == roomId && _state.value.chatView == ChatView.PUBLIC) return
         mqtt.subscribeRoom(roomId)
-        _state.update { it.copy(currentRoom = roomId, view = View.PUBLIC) }
+        _state.update { it.copy(currentRoom = roomId, chatView = ChatView.PUBLIC, view = View.CHAT) }
         viewModelScope.launch { refreshMessages() }
     }
 
     fun openPublic() {
-        _state.update { it.copy(view = View.PUBLIC) }
+        _state.update { it.copy(chatView = ChatView.PUBLIC, view = View.CHAT) }
         viewModelScope.launch { refreshMessages() }
     }
 
@@ -560,16 +566,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.currentRoom == roomId) switchRoom(MqttManager.DEFAULT_ROOM)
     }
 
-    // ===== Views =====
+    // ===== Views (bottom tabs) =====
+
+    /** Bottom bar selection. Tapping the Chat tab pops to the chats list. */
+    fun onTabSelected(view: View) {
+        when (view) {
+            View.CHAT -> showChats()
+            View.CONTACTS -> showContacts()
+            View.SETTINGS -> showSettings()
+        }
+    }
+
+    fun showChats() {
+        _state.update { it.copy(view = View.CHAT, chatView = ChatView.CHATS) }
+    }
 
     fun openChat(inboxUuid: String) {
-        _state.update { it.copy(view = View.PRIVATE, currentChatTarget = inboxUuid) }
+        _state.update { it.copy(view = View.CHAT, chatView = ChatView.PRIVATE, currentChatTarget = inboxUuid) }
         clearUnread(conversationKey("private", inboxUuid))
         viewModelScope.launch { refreshMessages() }
     }
 
     fun showContacts() {
-        _state.update { it.copy(view = View.CONTACTS) }
+        _state.update { it.copy(view = View.CONTACTS, showStrangers = false) }
     }
 
     fun showSettings() {
@@ -587,17 +606,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun showStrangers() {
-        _state.update { it.copy(view = View.STRANGERS) }
-    }
-
-    fun switchView(view: View) {
-        _state.update { it.copy(view = view) }
+        _state.update { it.copy(view = View.CONTACTS, showStrangers = true) }
     }
 
     private fun currentConversationKey(): String {
         val s = _state.value
-        return if (s.view == View.PUBLIC) conversationKey("public", s.currentRoom)
-        else conversationKey("private", s.currentChatTarget ?: "")
+        return when (s.chatView) {
+            ChatView.PUBLIC -> conversationKey("public", s.currentRoom)
+            ChatView.PRIVATE -> conversationKey("private", s.currentChatTarget ?: "")
+            ChatView.CHATS -> conversationKey("public", s.currentRoom)
+        }
     }
 
     fun conversationKey(type: String, id: String): String = "$type:$id"
@@ -766,10 +784,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportChat(format: String) {
         viewModelScope.launch {
-            val targetName = when (_state.value.view) {
-                View.PUBLIC -> _state.value.currentRoom
-                View.PRIVATE -> resolveDisplayName(_state.value.currentChatTarget ?: "")
-                else -> "chat"
+            val targetName = when (_state.value.chatView) {
+                ChatView.PUBLIC -> _state.value.currentRoom
+                ChatView.PRIVATE -> resolveDisplayName(_state.value.currentChatTarget ?: "")
+                ChatView.CHATS -> "chat"
             }
             val msgs = db.messageDao().getMessages(currentConversationKey(), 10000)
             val stamp = System.currentTimeMillis() / 1000

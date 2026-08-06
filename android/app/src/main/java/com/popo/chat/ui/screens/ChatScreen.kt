@@ -15,7 +15,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -39,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.popo.chat.data.MessageEntity
 import com.popo.chat.ui.AppDialog
 import com.popo.chat.ui.AppViewModel
-import com.popo.chat.ui.View
+import com.popo.chat.ui.ChatView
 import com.popo.chat.ui.components.ChatMessageItem
 import com.popo.chat.ui.theme.PopoBg
 import com.popo.chat.ui.theme.PopoBorder
@@ -54,7 +55,7 @@ fun ChatScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState, messages: List
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    val isPublic = state.view == View.PUBLIC
+    val isPublic = state.chatView == ChatView.PUBLIC
     val title = if (isPublic) "# ${state.currentRoom}" else vm.resolveDisplayName(state.currentChatTarget ?: "")
 
     LaunchedEffect(messages.size, state.currentRoom, state.currentChatTarget) {
@@ -70,19 +71,34 @@ fun ChatScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState, messages: List
             modifier = Modifier
                 .fillMaxWidth()
                 .background(PopoCard)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = title,
-                color = PopoText,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
+            IconButton(onClick = { vm.showChats() }) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to chats",
+                    tint = PopoSubText
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = PopoText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = state.connectionText,
+                    color = PopoSubText,
+                    fontSize = 11.sp,
+                    maxLines = 1
+                )
+            }
             var menuOpen by remember { mutableStateOf(false) }
             IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Default.Menu, contentDescription = "Menu", tint = PopoSubText)
+                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = PopoSubText)
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(

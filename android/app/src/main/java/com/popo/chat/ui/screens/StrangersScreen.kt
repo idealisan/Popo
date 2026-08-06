@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.popo.chat.data.MessageEntity
 import com.popo.chat.ui.AppViewModel
-import com.popo.chat.ui.View
 import com.popo.chat.ui.components.ChatMessageItem
 import com.popo.chat.ui.components.formatTime
 import com.popo.chat.ui.theme.PopoBg
@@ -46,7 +45,7 @@ fun StrangersScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState) {
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { vm.switchView(View.CONTACTS) }) {
+            IconButton(onClick = { vm.showContacts() }) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = PopoSubText)
             }
             Text("Strangers", color = PopoText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
