@@ -773,10 +773,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             val msgs = db.messageDao().getMessages(currentConversationKey(), 10000)
             val stamp = System.currentTimeMillis() / 1000
-            when (format) {
-                "json" -> Share.file(context, "popo-export-$stamp.json", ChatExporter.toJson(msgs), "application/json")
-                "html" -> Share.file(context, "popo-export-$stamp.html", ChatExporter.toHtml(targetName, msgs), "text/html")
-                else -> Share.file(context, "popo-export-$stamp.md", ChatExporter.toMarkdown(targetName, msgs), "text/markdown")
+            try {
+                when (format) {
+                    "json" -> Share.file(context, "popo-export-$stamp.json", ChatExporter.toJson(msgs), "application/json")
+                    "html" -> Share.file(context, "popo-export-$stamp.html", ChatExporter.toHtml(targetName, msgs), "text/html")
+                    else -> Share.file(context, "popo-export-$stamp.md", ChatExporter.toMarkdown(targetName, msgs), "text/markdown")
+                }
+            } catch (e: Exception) {
+                addToast("Export failed: ${e.message}", "error")
             }
             _dialog.value = AppDialog.None
         }
