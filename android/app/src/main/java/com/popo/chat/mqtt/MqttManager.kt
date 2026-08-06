@@ -7,6 +7,7 @@ import org.eclipse.paho.mqttv5.client.MqttAsyncClient
 import org.eclipse.paho.mqttv5.client.MqttCallback
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions
 import org.eclipse.paho.mqttv5.client.MqttDisconnectResponse
+import org.eclipse.paho.mqttv5.client.persist.MqttDefaultFilePersistence
 import org.eclipse.paho.mqttv5.common.MqttException
 import org.eclipse.paho.mqttv5.common.MqttMessage
 import org.eclipse.paho.mqttv5.common.packet.MqttProperties
@@ -65,7 +66,11 @@ class MqttManager(private val context: Context) {
         val profile = profile ?: return
         if (client != null) disconnect()
         try {
-            val newClient = MqttAsyncClient(serverUrl, profile.clientId)
+            // MqttDefaultFilePersistence with the default (null) directory resolves
+            // to System.getProperty("user.dir"), which is not writable on Android,
+            // so the MqttAsyncClient constructor throws. Use the app files dir.
+            val persistence = MqttDefaultFilePersistence(context.filesDir.absolutePath)
+            val newClient = MqttAsyncClient(serverUrl, profile.clientId, persistence)
             val opts = MqttConnectionOptions()
             opts.isCleanStart = false
             opts.sessionExpiryInterval = SESSION_EXPIRY
