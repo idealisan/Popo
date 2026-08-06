@@ -43,7 +43,11 @@ val DEFAULT_AVATAR_COLORS = listOf(
     Color(0xFFEF4444), Color(0xFF84CC16)
 )
 
-fun avatarColor(hash: Long): Color = DEFAULT_AVATAR_COLORS[(hash % DEFAULT_AVATAR_COLORS.size).toInt()]
+// Math.floorMod guarantees a non-negative result, so avatar colors stay in
+// bounds even when the caller passes a raw String.hashCode() (which is signed
+// and ~50% negative).
+fun avatarColor(hash: Long): Color =
+    DEFAULT_AVATAR_COLORS[Math.floorMod(hash, DEFAULT_AVATAR_COLORS.size.toLong()).toInt()]
 
 fun formatTime(timestamp: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
