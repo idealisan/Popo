@@ -102,32 +102,37 @@ private fun MainScreen(vm: AppViewModel, state: UiState, messages: List<com.popo
         }
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PopoCard)
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                    Icon(Icons.Default.Menu, contentDescription = "Menu", tint = PopoText)
-                }
-                Box(
+            // iOS-style Settings sub-pages render their own full nav bar, so the
+            // global top bar is hidden while one is pushed.
+            val hideTopBar = state.view == View.SETTINGS && state.settingsPage != null
+            if (!hideTopBar) {
+                // Top bar
+                Row(
                     modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(if (state.connected) Color(0xFF22C55E) else if (state.connecting) Color(0xFFF59E0B) else Color(0xFFEF4444))
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text("Popo", color = PopoText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        state.connectionText,
-                        color = PopoSubText,
-                        fontSize = 11.sp,
-                        maxLines = 1
+                        .fillMaxWidth()
+                        .background(PopoCard)
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                        Icon(Icons.Default.Menu, contentDescription = "Menu", tint = PopoText)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(if (state.connected) Color(0xFF22C55E) else if (state.connecting) Color(0xFFF59E0B) else Color(0xFFEF4444))
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text("Popo", color = PopoText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            state.connectionText,
+                            color = PopoSubText,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 

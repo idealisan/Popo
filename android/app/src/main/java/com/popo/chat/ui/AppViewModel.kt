@@ -34,6 +34,9 @@ import java.util.UUID
 
 enum class View { PUBLIC, PRIVATE, CONTACTS, SETTINGS, STRANGERS }
 
+/** iOS-style Settings sub-pages (pushed from the grouped main list). */
+enum class SettingsPage { PROFILE, IDENTITY, SERVERS, DATA, ABOUT }
+
 data class PresenceInfo(
     val userId: String,
     val nickname: String,
@@ -57,7 +60,8 @@ data class UiState(
     val servers: List<MqttServer> = emptyList(),
     val activeServerId: String = "emqx",
     val strangers: List<MessageEntity> = emptyList(),
-    val presence: Map<String, PresenceInfo> = emptyMap()
+    val presence: Map<String, PresenceInfo> = emptyMap(),
+    val settingsPage: SettingsPage? = null
 )
 
 sealed class AppDialog {
@@ -570,6 +574,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun showSettings() {
         _state.update { it.copy(view = View.SETTINGS) }
+    }
+
+    // ===== Settings sub-pages (iOS-style push) =====
+
+    fun openSettingsPage(page: SettingsPage) {
+        _state.update { it.copy(settingsPage = page) }
+    }
+
+    fun closeSettingsPage() {
+        _state.update { it.copy(settingsPage = null) }
     }
 
     fun showStrangers() {
