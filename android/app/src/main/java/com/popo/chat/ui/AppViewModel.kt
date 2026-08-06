@@ -24,10 +24,13 @@ import com.popo.chat.mqtt.MqttEvent
 import com.popo.chat.mqtt.MqttManager
 import com.popo.chat.util.ChatExporter
 import com.popo.chat.util.Share
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -114,22 +117,44 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var unreadMap = HashMap<String, Int>()
     private val strangersStore = mutableListOf<MessageEntity>()
 
+    /** Logs unhandled coroutine exceptions instead of swallowing them silently. */
+    private val coroutineExceptionHandler = CoroutineExceptionHandler { _, e ->
+        android.util.Log.e("PopoVM", "Unhandled coroutine exception", e)
+    }
+
     init {
-        viewModelScope.launch {
-            identity.init()
-            mqtt.setProfile(identity.profile!!)
-            loadStores()
-            mqtt.setServerUrl(activeServerUrl())
-            setupCardExchange()
-            mqtt.listener = { event -> onMqttEvent(event) }
-            refreshState()
-            mqtt.connect()
+        viewModelScope.launch(coroutineExceptionHandler) {
+            try {
+                // RSA-2048 key generation blocks the calling thread for seconds on
+                // first launch; never run it (or the prefs JSON parsing) on Main.
+                withContext(Dispatchers.IO) {
+                    identity.init()
+                    loadStores()
+                }
+                mqtt.setProfile(identity.profile!!)
+                mqtt.setServerUrl(activeServerUrl())
+                setupCardExchange()
+                mqtt.listener = { event -> onMqttEvent(event) }
+                refreshState()
+                mqtt.connect()
+                refreshMessages()
+            } catch (e: Exception) {
+                android.util.Log.e("PopoVM", "Startup failed", e)
+                addToast("Startup failed: ${e.message}", "error")
+            }
         }
+    }
+
+    override fun onCleared() {
+        mqtt.disconnect()
+        super.onCleared()
     }
 
     private fun loadStores() {
         contactsStore.clear()
-        contactsStore.addAll(ContactStore.load(context))
+        // Drop any corrupt/legacy records with a blank inboxUuid — they break
+        // LazyColumn keys and can't route private messages anyway.
+        contactsStore.addAll(ContactStore.load(context).filter { it.inboxUuid.isNotBlank() })
         rooms = RoomStore.load(context)
         unreadMap = HashMap(UnreadStore.load(context))
     }
@@ -149,43 +174,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // ===== MQTT events =====
 
     private fun onMqttEvent(event: MqttEvent) {
-        viewModelScope.launch {
-            when (event) {
-                is MqttEvent.Connected -> {
-                    _state.update {
-                        it.copy(connected = true, connecting = false, connectionText = "Online")
+        viewModelScope.launch(coroutineExceptionHandler) {
+            try {
+                when (event) {
+                    is MqttEvent.Connected -> {
+                        _state.update {
+                            it.copy(connected = true, connecting = false, connectionText = "Online")
+                        }
+                        subscribeExistingPairTopics()
+                        retryPendingMessages()
+                        addToast("Connected", "success")
                     }
-                    subscribeExistingPairTopics()
-                    retryPendingMessages()
-                    addToast("Connected", "success")
-                }
-                is MqttEvent.Disconnected -> {
-                    _state.update { it.copy(connected = false, connecting = false, connectionText = "Offline") }
-                }
-                is MqttEvent.Reconnecting -> {
-                    _state.update { it.copy(connected = false, connecting = true, connectionText = "Reconnecting...") }
-                }
-                is MqttEvent.PublicMessage -> onPublicMessage(event.roomId, event.data)
-                is MqttEvent.PrivateMessage -> onPrivateMessage(event.data)
-                is MqttEvent.PairMessage -> onPairMessage(event.topic, event.data)
-                is MqttEvent.CardMessage -> cardExchange.handleCardMessage(event.data)
-                is MqttEvent.Presence -> {
-                    val info = PresenceInfo(
-                        userId = event.data.optString("userId", ""),
-                        nickname = event.data.optString("nickname", ""),
-                        tag = event.data.optString("tag", ""),
-                        status = event.data.optString("status", ""),
-                        lastSeen = event.data.optLong("timestamp", System.currentTimeMillis())
-                    )
-                    _state.update { st ->
-                        val p = HashMap(st.presence)
-                        if (info.userId.isBlank()) st else {
-                            p[info.userId] = info
-                            st.copy(presence = p)
+                    is MqttEvent.Disconnected -> {
+                        _state.update { it.copy(connected = false, connecting = false, connectionText = "Offline") }
+                    }
+                    is MqttEvent.Reconnecting -> {
+                        _state.update { it.copy(connected = false, connecting = true, connectionText = "Reconnecting...") }
+                    }
+                    is MqttEvent.PublicMessage -> onPublicMessage(event.roomId, event.data)
+                    is MqttEvent.PrivateMessage -> onPrivateMessage(event.data)
+                    is MqttEvent.PairMessage -> onPairMessage(event.topic, event.data)
+                    is MqttEvent.CardMessage -> cardExchange.handleCardMessage(event.data)
+                    is MqttEvent.Presence -> {
+                        val info = PresenceInfo(
+                            userId = event.data.optString("userId", ""),
+                            nickname = event.data.optString("nickname", ""),
+                            tag = event.data.optString("tag", ""),
+                            status = event.data.optString("status", ""),
+                            lastSeen = event.data.optLong("timestamp", System.currentTimeMillis())
+                        )
+                        _state.update { st ->
+                            val p = HashMap(st.presence)
+                            if (info.userId.isBlank()) st else {
+                                p[info.userId] = info
+                                st.copy(presence = p)
+                            }
                         }
                     }
+                    is MqttEvent.Error -> addToast(event.message, "error")
                 }
-                is MqttEvent.Error -> addToast(event.message, "error")
+            } catch (e: Exception) {
+                // One malformed/unhandled message must not kill MQTT handling.
+                android.util.Log.e("PopoVM", "Error handling MQTT event ${event.javaClass.simpleName}", e)
             }
         }
     }
@@ -248,6 +278,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             handleStranger(toEntity(data, convKey))
+            // A stranger you opened a chat with (via "Reply") should still see
+            // the reply arrive in the open conversation.
+            if (_state.value.chatView == ChatView.PRIVATE && _state.value.currentChatTarget == senderInbox) {
+                refreshMessages()
+            }
         }
     }
 
@@ -587,6 +622,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { refreshMessages() }
     }
 
+    /**
+     * Open a private chat by the contact's public card address. Public messages
+     * deliberately omit senderInbox (privacy), so the contact's inbox must be
+     * resolved from the stored contact record.
+     */
+    fun openChatByCard(cardUuid: String) {
+        val contact = contactsStore.firstOrNull { it.cardUuid == cardUuid && it.inboxUuid.isNotBlank() }
+        if (contact != null) openChat(contact.inboxUuid)
+    }
+
     fun showContacts() {
         _state.update { it.copy(view = View.CONTACTS, showStrangers = false) }
     }
@@ -744,9 +789,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             addToast("Invalid server URL (use tcp:// ssl:// ws:// wss://)", "warning")
             return
         }
-        val servers = ServerStore.load(context).toMutableList()
+        val servers = ServerStore.load(context).map { it.copy(active = false) }.toMutableList()
         val id = "srv_" + UUID.randomUUID().toString().substring(0, 8)
-        servers.forEach { it.copy(active = false) }
         servers.add(MqttServer(id = id, name = name.trim(), url = trimmedUrl, active = true))
         ServerStore.save(context, servers)
         _state.update { it.copy(servers = servers, activeServerId = id) }

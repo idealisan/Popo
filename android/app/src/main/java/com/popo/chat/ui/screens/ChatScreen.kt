@@ -146,7 +146,8 @@ fun ChatScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState, messages: List
                         vm.addFromPublicMsg(msg.senderCard, msg.senderName, msg.senderTag)
                     },
                     onSendPrivate = {
-                        if (msg.senderInbox.isNotBlank()) vm.openChat(msg.senderInbox)
+                        // Public messages omit senderInbox, so resolve the contact by card.
+                        vm.openChatByCard(msg.senderCard)
                     }
                 )
             }

@@ -43,10 +43,15 @@ class MqttManager(private val context: Context) {
     var profile: Profile? = null
         private set
 
+    // Paho callbacks run on Paho worker threads while connect/disconnect/publish
+    // are driven from the Main thread, so these must be volatile.
+    @Volatile
     private var client: MqttAsyncClient? = null
+    @Volatile
     private var connected = false
-    private val subscribedRooms = mutableSetOf<String>()
-    private val subscribedPairTopics = mutableSetOf<String>()
+    // Written on Main, read from Paho callback threads (subscribePersonalTopics).
+    private val subscribedRooms = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val subscribedPairTopics = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var serverUrl: String = "tcp://broker.emqx.io:1883"
 
     /** Called on Paho threads; the ViewModel must hop to its own coroutine scope. */

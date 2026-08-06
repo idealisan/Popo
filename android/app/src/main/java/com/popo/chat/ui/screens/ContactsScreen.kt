@@ -56,7 +56,7 @@ import com.popo.chat.ui.theme.PopoText
 @Composable
 fun ContactsScreen(vm: AppViewModel, state: com.popo.chat.ui.UiState) {
     var query by remember { mutableStateOf("") }
-    val filtered = state.contacts.filter { c ->
+    val filtered = state.contacts.filter { it.inboxUuid.isNotBlank() }.filter { c ->
         query.isBlank() || c.displayName.contains(query, ignoreCase = true) ||
             c.tag.contains(query, ignoreCase = true) || c.cardUuid.contains(query, ignoreCase = true)
     }

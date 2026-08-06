@@ -47,7 +47,7 @@ import com.popo.chat.ui.theme.PopoText
 @Composable
 fun ChatListScreen(vm: AppViewModel, state: UiState) {
     val privateChats = state.contacts
-        .filter { it.lastMessage != null && !it.isBlocked }
+        .filter { it.lastMessage != null && !it.isBlocked && it.inboxUuid.isNotBlank() }
         .sortedByDescending { it.lastMessageTime }
     val statusColor = when {
         state.connected -> Color(0xFF22C55E)
@@ -166,11 +166,13 @@ private fun PrivateChatRow(vm: AppViewModel, c: Contact) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = formatTime(c.lastMessageTime),
-            color = PopoSubText,
-            fontSize = 11.sp
-        )
+        if (c.lastMessageTime > 0) {
+            Text(
+                text = formatTime(c.lastMessageTime),
+                color = PopoSubText,
+                fontSize = 11.sp
+            )
+        }
         UnreadBadge(vm.unreadFor(c.inboxUuid))
     }
 }
