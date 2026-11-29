@@ -15,11 +15,48 @@ func (a *Desktop) view(c *ui.Context) {
 
 	s := a.Core.Snapshot()
 	a.lang = s.Language
+	a.syncNav()
+
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.sidebar(c, s)
-		ui.Column(c).Grow(1).Padding(18, 14).Children(func() {
+		nav := ui.Sidebar(c, &a.navSelection, func() {
+			ui.SidebarSection(c, a.t("label.identity"), nil, func() {
+				ui.SidebarItem(c, "me", nil, s.Profile.Nickname).Children(func() {
+					ui.Badge(c, "#"+s.Profile.Tag)
+				})
+			})
+			ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
+				for _, room := range s.Rooms {
+					r := room
+					label := "#" + r
+					ui.SidebarItem(c, "room:"+r, nil, label).Children(func() {
+						if n := s.Unread["public:"+r]; n > 0 {
+							ui.Badge(c, fmt.Sprint(n))
+						}
+					})
+				}
+			})
+			ui.SidebarSection(c, a.t("section.contacts"), nil, func() {
+				for _, ct := range s.Contacts {
+					inbox := ct.InboxUUID
+					ui.SidebarItem(c, "contact:"+inbox, nil, ct.DisplayName()).Children(func() {
+						if n := s.Unread["private:"+inbox]; n > 0 {
+							ui.Badge(c, fmt.Sprint(n))
+						}
+					})
+				}
+			})
+			ui.SidebarSection(c, a.t("section.general"), nil, func() {
+				ui.SidebarItem(c, "contacts", nil, a.t("button.manage"))
+				ui.SidebarItem(c, "settings", nil, a.t("button.settings"))
+			})
+		}).Width(236).FillHeight()
+		if nav.Changed() {
+			a.applyNav()
+		}
+
+		ui.Column(c).Grow(1).FillHeight().Padding(18, 14).Children(func() {
 			if a.showSetup {
-				a.setupView(c, s)
+				a.setupView(c)
 				return
 			}
 			switch a.screen {
@@ -35,96 +72,51 @@ func (a *Desktop) view(c *ui.Context) {
 	a.dialogs(c, s)
 }
 
-// sidebar uses one consistent row style for rooms and contacts. Unread counts
-// and the active marker are part of the button label instead of separate
-// badges, which keeps the column readable.
-func (a *Desktop) sidebar(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Width(240).Padding(14, 12).Gap(6).Children(func() {
-		ui.Text(c, a.t("app.title")).FontSize(22).Bold()
-		status := a.t("status.offline")
-		if s.Connected {
-			status = a.t("status.online")
-		} else if strings.Contains(s.Status, "Connecting") {
-			status = a.t("status.connecting")
-		}
-		ui.Textf(c, "● %s", status).FontSize(11)
-		ui.Divider(c)
-
-		ui.Text(c, a.t("label.nickname")).FontSize(10)
-		ui.Row(c).Gap(4).Children(func() {
-			ui.TextInput(c, &a.nicknameDraft).Grow(1)
-			if ui.Button(c, a.t("button.save")).Clicked() {
-				if err := a.Core.SetNickname(a.nicknameDraft); err != nil {
-					a.lastErr = err.Error()
-					c.Toast(err.Error())
-				} else {
-					c.Toast(a.t("toast.nickname"))
-				}
-			}
-		})
-		ui.Textf(c, "#%s", s.Profile.Tag).FontSize(11)
-		ui.Divider(c)
-
-		ui.Row(c).Gap(4).Children(func() {
-			ui.Text(c, a.t("section.rooms")).Bold().Grow(1)
-			if ui.Button(c, a.t("button.add")).Width(28).Clicked() {
-				a.showRoom = true
-			}
-		})
-		for _, room := range s.Rooms {
-			r := room
-			label := "#" + r
-			if n := s.Unread["public:"+r]; n > 0 {
-				label += " " + a.tf("label.unread", n)
-			}
-			if a.screen == "public" && a.room == r {
-				label = "› " + label
-			}
-			if ui.Button(c, label).FillWidth().Clicked() {
-				a.screen = "public"
-				a.room = r
-				a.Core.SetActiveConversation("public:" + r)
-			}
-		}
-
-		ui.Row(c).Gap(4).Children(func() {
-			ui.Text(c, a.t("section.contacts")).Bold().Grow(1)
-			if ui.Button(c, a.t("button.add")).Width(28).Clicked() {
-				a.showContact = true
-			}
-			if ui.Button(c, a.t("button.manage")).Clicked() {
-				a.screen = "contacts"
-			}
-		})
-		for _, ct := range s.Contacts {
-			inbox := ct.InboxUUID
-			label := ct.DisplayName()
-			if n := s.Unread["private:"+inbox]; n > 0 {
-				label += " " + a.tf("label.unread", n)
-			}
-			if a.screen == "private" && a.contact == inbox {
-				label = "› " + label
-			}
-			if ui.Button(c, label).FillWidth().Clicked() {
-				a.screen = "private"
-				a.contact = inbox
-				a.Core.SetActiveConversation("private:" + inbox)
-			}
-		}
-
-		ui.Divider(c)
-		if ui.Button(c, a.t("button.settings")).FillWidth().Clicked() {
-			a.screen = "settings"
-		}
-	})
+func (a *Desktop) syncNav() {
+	switch a.screen {
+	case "public":
+		a.navSelection = "room:" + a.room
+	case "private":
+		a.navSelection = "contact:" + a.contact
+	case "contacts":
+		a.navSelection = "contacts"
+	case "settings":
+		a.navSelection = "settings"
+	}
 }
 
-func (a *Desktop) setupView(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
+func (a *Desktop) applyNav() {
+	switch {
+	case a.navSelection == "me":
+		a.screen, a.settingsTab = "settings", 1
+		return
+	case a.navSelection == "contacts":
+		a.screen = "contacts"
+		return
+	case a.navSelection == "settings":
+		a.screen = "settings"
+		return
+	}
+	if strings.HasPrefix(a.navSelection, "room:") {
+		a.screen = "public"
+		a.room = strings.TrimPrefix(a.navSelection, "room:")
+		a.Core.SetActiveConversation("public:" + a.room)
+	} else if strings.HasPrefix(a.navSelection, "contact:") {
+		a.screen = "private"
+		a.contact = strings.TrimPrefix(a.navSelection, "contact:")
+		a.Core.SetActiveConversation("private:" + a.contact)
+	}
+}
+
+func (a *Desktop) setupView(c *ui.Context) {
+	ui.Column(c).Grow(1).Center().Gap(14).Children(func() {
+		ui.Avatar(c, a.setupName, nil)
 		ui.Text(c, a.t("setup.title")).FontSize(26).Bold()
 		ui.Text(c, a.t("setup.desc"))
-		ui.Field(c, a.t("label.nickname"), func() {
-			ui.TextInput(c, &a.setupName).Width(280)
+		ui.Form(c, func() {
+			ui.Field(c, a.t("label.nickname"), func() {
+				ui.TextInput(c, &a.setupName).Width(260)
+			})
 		})
 		if a.setupError != "" {
 			ui.Text(c, a.setupError)
@@ -168,42 +160,60 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 		a.Core.SetActiveConversation(conv)
 	}
 
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, title).FontSize(18).Bold().Grow(1)
-			if ui.Button(c, a.t("button.history")).Clicked() {
-				a.exportChat(c, conv, s)
-			}
-			if ui.Button(c, a.t("button.clear")).Clicked() {
-				a.Core.ClearConversation(conv)
-				c.Toast(a.t("toast.cleared"))
-			}
-			if a.screen == "public" && a.room != "default" {
-				if ui.Button(c, a.t("button.leave")).Clicked() {
-					a.Core.LeaveRoom(a.room)
-					a.room = "default"
+	msgs := s.Messages[conv]
+	if len(msgs) > 500 {
+		msgs = msgs[len(msgs)-500:]
+	}
+
+	ui.Column(c).Fill().AlignItems(ui.Stretch).Gap(8).Children(func() {
+		ui.Toolbar(c, func() {
+			ui.Avatar(c, title, nil)
+			ui.Column(c).Gap(0).Children(func() {
+				ui.Text(c, title).Bold()
+				ui.Textf(c, "● %s", a.connectionText(s)).FontSize(11)
+			})
+			ui.Spacer(c).Grow(1)
+			ui.MenuButton(c, "⋯", func(m *ui.Menu) {
+				if m.Item(a.t("button.history")).Chosen() {
+					a.exportChat(c, conv, s)
 				}
-			}
+				if m.Item(a.t("button.clear")).Chosen() {
+					a.Core.ClearConversation(conv)
+					c.Toast(a.t("toast.cleared"))
+				}
+				if a.screen == "public" && a.room != "default" {
+					if m.Item(a.t("button.leave")).Chosen() {
+						a.Core.LeaveRoom(a.room)
+						a.room = "default"
+					}
+				}
+			})
 		})
 		ui.Divider(c)
-		ui.Scroll(c).Grow(1).Children(func() {
-			msgs := s.Messages[conv]
-			if len(msgs) > 300 {
-				msgs = msgs[len(msgs)-300:]
-			}
-			if len(msgs) == 0 {
-				ui.Text(c, a.t("label.noMessages")).Padding(8)
-			}
-			for _, m := range msgs {
-				m := m
-				ui.Column(c).Padding(4, 6).Gap(2).Children(func() {
-					who := a.Core.DisplayName(m)
-					when := time.UnixMilli(m.Timestamp).Format("01-02 15:04")
-					ui.Textf(c, "%s  %s", who, when).Bold()
-					ui.Text(c, m.Content)
+
+		if len(msgs) == 0 {
+			ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
+				ui.Avatar(c, title, nil)
+				ui.Text(c, a.t("label.noMessages"))
+			})
+		} else {
+			a.messageList.FollowEnd = true
+			a.messageList.Key = func(i int) any { return msgs[i].MsgID }
+			ui.List(c, &a.messageList, len(msgs), func(i int) {
+				m := msgs[i]
+				ui.Row(c).Gap(10).Padding(8, 12).AlignItems(ui.Center).Children(func() {
+					ui.Avatar(c, a.Core.DisplayName(m), nil)
+					ui.Box(c).Grow(1).Background(c.Theme().Surface).Radius(8).Padding(8, 10).Gap(2).Children(func() {
+						ui.RichText(c,
+							ui.Span{Text: a.Core.DisplayName(m), Weight: 600},
+							ui.Span{Text: "  " + time.UnixMilli(m.Timestamp).Format("01-02 15:04"), Size: 11},
+						)
+						ui.Text(c, m.Content)
+					})
 				})
-			}
-		})
+			}).Grow(1)
+		}
+
 		ui.Row(c).Gap(8).Children(func() {
 			send := func() {
 				text := strings.TrimSpace(a.draft)
@@ -222,15 +232,20 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 				}
 				a.draft = ""
 			}
-			input := ui.TextInput(c, &a.draft).Grow(1).Placeholder(a.t("label.typeHint"))
-			if input.Submitted() {
-				send()
-			}
-			if ui.PrimaryButton(c, a.t("button.send")).Clicked() {
-				send()
-			}
+			ui.TextInput(c, &a.draft).Grow(1).Placeholder(a.t("label.typeHint")).OnSubmit(send)
+			ui.PrimaryButton(c, a.t("button.send")).OnClick(send)
 		})
 	})
+}
+
+func (a *Desktop) connectionText(s core.Snapshot) string {
+	if s.Connected {
+		return a.t("status.online")
+	}
+	if strings.Contains(s.Status, "Connecting") {
+		return a.t("status.connecting")
+	}
+	return a.t("status.offline")
 }
 
 func (a *Desktop) exportChat(c *ui.Context, conv string, s core.Snapshot) {
@@ -253,112 +268,109 @@ func (a *Desktop) exportChat(c *ui.Context, conv string, s core.Snapshot) {
 }
 
 func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		ui.Row(c).Gap(8).Children(func() {
+	ui.Column(c).Fill().Gap(10).Children(func() {
+		ui.Toolbar(c, func() {
 			ui.Text(c, a.t("section.contacts")).FontSize(18).Bold().Grow(1)
 			if ui.Button(c, a.t("button.addContact")).Clicked() {
 				a.showContact = true
 			}
 		})
-		ui.TextInput(c, &a.search).Placeholder(a.t("label.search"))
-		ui.Scroll(c).Grow(1).Children(func() {
-			for _, ct := range s.Contacts {
-				ct := ct
-				if a.search != "" && !strings.Contains(strings.ToLower(ct.DisplayName()), strings.ToLower(a.search)) {
-					continue
-				}
-				ui.Column(c).Padding(6, 4).Gap(2).Children(func() {
+		ui.SearchField(c, &a.search)
+		if len(s.Contacts) == 0 {
+			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+				ui.Avatar(c, s.Profile.Nickname, nil)
+				ui.Text(c, a.t("label.noContacts"))
+			})
+			return
+		}
+		ui.List(c, &a.contactList, len(s.Contacts), func(i int) {
+			ct := s.Contacts[i]
+			if a.search != "" && !strings.Contains(strings.ToLower(ct.DisplayName()), strings.ToLower(a.search)) {
+				return
+			}
+			ui.Row(c).Gap(10).Padding(8, 4).Children(func() {
+				ui.Avatar(c, ct.DisplayName(), nil)
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
 					ui.Text(c, ct.DisplayName()).Bold()
-					ui.Textf(c, a.t("label.card"), ct.CardUUID, ct.Tag)
 					if ct.LastMessage != "" {
 						ui.Text(c, ct.LastMessage)
 					}
-					ui.Row(c).Gap(6).Children(func() {
-						if ui.Button(c, a.t("button.chat")).Clicked() {
-							a.screen = "private"
-							a.contact = ct.InboxUUID
-							a.Core.SetActiveConversation("private:" + ct.InboxUUID)
-						}
-						if ui.Button(c, a.t("button.remark")).Clicked() {
-							a.remarkInbox = ct.InboxUUID
-							a.remarkDraft = ct.Remark
-						}
-						blockText := a.t("button.block")
-						if ct.IsBlocked {
-							blockText = a.t("button.unblock")
-						}
-						if ui.Button(c, blockText).Clicked() {
-							a.Core.ToggleBlock(ct.InboxUUID)
-						}
-						if ui.Button(c, a.t("button.delete")).Clicked() {
-							a.Core.DeleteContact(ct.InboxUUID)
-						}
-					})
 				})
-				ui.Divider(c)
-			}
-			if len(s.Requests) > 0 {
-				ui.Text(c, a.t("label.friendRequests")).Bold().Padding(8, 0, 2, 0)
-				for _, req := range s.Requests {
-					if req.Outgoing {
-						rcard := req.TargetCard
-						ui.Textf(c, a.t("label.sentTo"), rcard)
-						if ui.Button(c, a.t("button.cancelRequest")).Clicked() {
-							a.Core.CancelOutgoing(rcard)
-						}
-					}
+				if n := s.Unread["private:"+ct.InboxUUID]; n > 0 {
+					ui.Badge(c, fmt.Sprint(n))
 				}
+				ui.MenuButton(c, "⋯", func(m *ui.Menu) {
+					if m.Item(a.t("button.chat")).Chosen() {
+						a.screen = "private"
+						a.contact = ct.InboxUUID
+						a.Core.SetActiveConversation("private:" + ct.InboxUUID)
+					}
+					if m.Item(a.t("button.remark")).Chosen() {
+						a.remarkInbox = ct.InboxUUID
+						a.remarkDraft = ct.Remark
+					}
+					block := a.t("button.block")
+					if ct.IsBlocked {
+						block = a.t("button.unblock")
+					}
+					if m.Item(block).Chosen() {
+						a.Core.ToggleBlock(ct.InboxUUID)
+					}
+					if m.Item(a.t("button.delete")).Chosen() {
+						a.Core.DeleteContact(ct.InboxUUID)
+					}
+				})
+			})
+		}).Grow(1)
+
+		pending := 0
+		for _, req := range s.Requests {
+			if req.Outgoing {
+				pending++
 			}
-		})
+		}
+		if pending > 0 {
+			ui.Text(c, a.t("label.friendRequests")).Bold()
+			for _, req := range s.Requests {
+				if !req.Outgoing {
+					continue
+				}
+				card := req.TargetCard
+				ui.Row(c).Gap(8).Children(func() {
+					ui.Textf(c, a.t("label.sentTo"), card).Grow(1)
+					if ui.Button(c, a.t("button.cancelRequest")).Clicked() {
+						a.Core.CancelOutgoing(card)
+					}
+				})
+			}
+		}
 	})
 }
 
-// settingsView uses a two-pane layout: a compact section list on the left and
-// one focused panel on the right. Each panel groups related controls so no
-// long, mixed column of unrelated buttons is shown at once.
+// settingsView uses tabs so only one group of controls is visible at a time.
 func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
-	if a.settingsSection == "" {
-		a.settingsSection = "general"
-	}
-	sections := []struct{ key, label string }{
-		{"general", a.t("section.general")},
-		{"identity", a.t("label.identity")},
-		{"servers", a.t("label.servers")},
-		{"backup", a.t("label.backup")},
-	}
-	ui.Row(c).Fill().Gap(16).AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(168).Gap(2).Children(func() {
-			for _, sec := range sections {
-				label := sec.label
-				if a.settingsSection == sec.key {
-					label = "› " + label
-				}
-				if ui.Button(c, label).FillWidth().Clicked() {
-					a.settingsSection = sec.key
-				}
+	labels := []string{a.t("section.general"), a.t("label.identity"), a.t("label.servers"), a.t("label.backup")}
+	ui.Column(c).Fill().Gap(10).Children(func() {
+		ui.Text(c, a.t("button.settings")).FontSize(18).Bold()
+		ui.Tabs(c, &a.settingsTab, labels...)
+		ui.Divider(c)
+		ui.Scroll(c).Grow(1).Children(func() {
+			switch a.settingsTab {
+			case 1:
+				a.settingsIdentity(c, s)
+			case 2:
+				a.settingsServers(c, s)
+			case 3:
+				a.settingsBackup(c, s)
+			default:
+				a.settingsGeneral(c, s)
 			}
-		})
-		ui.Column(c).Grow(1).Children(func() {
-			ui.Scroll(c).Grow(1).Children(func() {
-				switch a.settingsSection {
-				case "identity":
-					a.settingsIdentity(c, s)
-				case "servers":
-					a.settingsServers(c, s)
-				case "backup":
-					a.settingsBackup(c, s)
-				default:
-					a.settingsGeneral(c, s)
-				}
-			})
 		})
 	})
 }
 
 func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		ui.Text(c, a.t("section.general")).FontSize(18).Bold()
-		ui.Divider(c)
+	ui.Form(c, func() {
 		ui.Field(c, a.t("label.language"), func() {
 			if a.langChoice == "" {
 				a.langChoice = languageName(s.Language)
@@ -376,58 +388,51 @@ func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
 }
 
 func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Fill().Gap(6).Children(func() {
-		ui.Text(c, a.t("label.identity")).FontSize(18).Bold()
-		ui.Divider(c)
-		settingRow(c, a.t("label.nickname"), s.Profile.Nickname)
-		settingRow(c, a.t("label.fingerprint"), s.Profile.Tag)
-		settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID)
-		settingRow(c, a.t("field.card"), s.Profile.CardUUID)
-		settingRow(c, a.t("field.clientId"), s.Profile.ClientID)
-		ui.Divider(c)
-		ui.Text(c, a.t("label.keyExchange"))
+	ui.Row(c).Gap(12).Padding(0, 0, 10, 0).Children(func() {
+		ui.Avatar(c, s.Profile.Nickname, nil)
+		ui.Column(c).Gap(2).Children(func() {
+			ui.Text(c, s.Profile.Nickname).Bold()
+			ui.Textf(c, "#%s", s.Profile.Tag)
+		})
 	})
-}
-
-func settingRow(c *ui.Context, label, value string) {
-	ui.Row(c).Gap(12).Children(func() {
-		ui.Text(c, label).Width(110)
-		ui.Text(c, value).Grow(1)
+	ui.Form(c, func() {
+		ui.Field(c, a.t("field.inbox"), func() { ui.Text(c, s.Profile.InboxUUID) })
+		ui.Field(c, a.t("field.card"), func() { ui.Text(c, s.Profile.CardUUID) })
+		ui.Field(c, a.t("field.clientId"), func() { ui.Text(c, s.Profile.ClientID) })
+		ui.Field(c, a.t("label.keyExchange"), func() { ui.Text(c, "RSA-2048 / SHA-256") })
 	})
 }
 
 func (a *Desktop) settingsServers(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		ui.Text(c, a.t("label.servers")).FontSize(18).Bold()
-		ui.Divider(c)
+	ui.Column(c).Gap(8).Children(func() {
 		for _, sv := range s.Servers {
 			srv := sv
-			ui.Column(c).Gap(4).Children(func() {
-				title := srv.Name
-				if srv.Active {
-					title += a.t("label.active")
-				}
-				ui.Text(c, title).Bold()
-				ui.Text(c, srv.URL)
-				ui.Row(c).Gap(6).Children(func() {
-					if ui.Button(c, a.t("button.use")).Clicked() {
-						if err := a.Core.UseServer(srv.ID); err != nil {
-							c.Toast(err.Error())
-						}
+			ui.Row(c).Gap(10).Padding(8, 4).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					title := srv.Name
+					if srv.Active {
+						title += a.t("label.active")
 					}
-					if ui.Button(c, a.t("button.test")).Clicked() {
-						if err := a.Core.TestServer(); err != nil {
-							c.Toast(err.Error())
-						} else {
-							c.Toast(a.t("toast.ping"))
-						}
-					}
-					if ui.Button(c, a.t("button.remove")).Clicked() {
-						if err := a.Core.RemoveServer(srv.ID); err != nil {
-							c.Toast(err.Error())
-						}
-					}
+					ui.Text(c, title).Bold()
+					ui.Text(c, srv.URL)
 				})
+				if ui.Button(c, a.t("button.use")).Clicked() {
+					if err := a.Core.UseServer(srv.ID); err != nil {
+						c.Toast(err.Error())
+					}
+				}
+				if ui.Button(c, a.t("button.test")).Clicked() {
+					if err := a.Core.TestServer(); err != nil {
+						c.Toast(err.Error())
+					} else {
+						c.Toast(a.t("toast.ping"))
+					}
+				}
+				if ui.Button(c, a.t("button.remove")).Clicked() {
+					if err := a.Core.RemoveServer(srv.ID); err != nil {
+						c.Toast(err.Error())
+					}
+				}
 			})
 			ui.Divider(c)
 		}
@@ -438,11 +443,9 @@ func (a *Desktop) settingsServers(c *ui.Context, s core.Snapshot) {
 }
 
 func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		ui.Text(c, a.t("label.backup")).FontSize(18).Bold()
-		ui.Divider(c)
+	ui.Column(c).Gap(10).Children(func() {
 		ui.Text(c, a.t("label.export")).Bold()
-		ui.Row(c).Gap(6).Children(func() {
+		ui.Row(c).Gap(8).Children(func() {
 			if ui.Button(c, a.t("button.exportIdentity")).Clicked() {
 				a.exportToFile("identity.json", func() ([]byte, error) { return a.Core.ExportIdentity() }, c)
 			}
@@ -452,7 +455,7 @@ func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
 		})
 		ui.Divider(c)
 		ui.Text(c, a.t("label.import")).Bold()
-		ui.Row(c).Gap(6).Children(func() {
+		ui.Row(c).Gap(8).Children(func() {
 			ui.TextInput(c, &a.importPath).Grow(1).Placeholder(a.t("label.importHint"))
 			if ui.Button(c, a.t("button.importAll")).Clicked() {
 				b, err := readFile(a.importPath)
@@ -481,36 +484,36 @@ func languageName(code string) string {
 func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 	if a.showRoom {
 		ui.Modal(c, &a.showRoom, func() {
-			ui.Column(c).Width(360).Padding(16).Gap(10).Children(func() {
-				ui.Text(c, a.t("dialog.createRoom")).Bold()
+			ui.Form(c, func() {
 				ui.Field(c, a.t("label.roomId"), func() {
 					ui.TextInput(c, &a.newRoom).Placeholder(a.t("label.roomHint"))
 				})
-				ui.Row(c).Gap(8).Children(func() {
-					if ui.Button(c, a.t("button.cancel")).Clicked() {
+			})
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.Button(c, a.t("button.cancel")).Clicked() {
+					a.showRoom = false
+				}
+				if ui.PrimaryButton(c, a.t("button.create")).Clicked() {
+					if err := a.Core.CreateRoom(a.newRoom); err != nil {
+						c.Toast(err.Error())
+					} else {
+						a.room = strings.ToLower(a.newRoom)
+						a.screen = "public"
+						a.newRoom = ""
 						a.showRoom = false
 					}
-					if ui.PrimaryButton(c, a.t("button.create")).Clicked() {
-						if err := a.Core.CreateRoom(a.newRoom); err != nil {
-							c.Toast(err.Error())
-						} else {
-							a.room = strings.ToLower(a.newRoom)
-							a.screen = "public"
-							a.newRoom = ""
-							a.showRoom = false
-						}
-					}
-				})
+				}
 			})
 		})
 	}
 	if a.showContact {
 		ui.Modal(c, &a.showContact, func() {
-			ui.Column(c).Width(380).Padding(16).Gap(10).Children(func() {
-				ui.Text(c, a.t("dialog.addContact")).Bold()
+			ui.Column(c).Gap(10).Children(func() {
 				ui.Text(c, a.t("dialog.addContactDesc"))
-				ui.Field(c, a.t("label.cardUuid"), func() {
-					ui.TextInput(c, &a.newCard).Placeholder(a.t("label.cardHint"))
+				ui.Form(c, func() {
+					ui.Field(c, a.t("label.cardUuid"), func() {
+						ui.TextInput(c, &a.newCard).Placeholder(a.t("label.cardHint"))
+					})
 				})
 				ui.Row(c).Gap(8).Children(func() {
 					if ui.Button(c, a.t("button.cancel")).Clicked() {
@@ -531,31 +534,29 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 	}
 	if a.showServer {
 		ui.Modal(c, &a.showServer, func() {
-			ui.Column(c).Width(420).Padding(16).Gap(10).Children(func() {
-				ui.Text(c, a.t("dialog.addServer")).Bold()
+			ui.Form(c, func() {
 				ui.Field(c, a.t("label.name"), func() { ui.TextInput(c, &a.serverName) })
 				ui.Field(c, a.t("label.url"), func() { ui.TextInput(c, &a.serverURL).Placeholder(a.t("label.urlHint")) })
-				ui.Row(c).Gap(8).Children(func() {
-					if ui.Button(c, a.t("button.cancel")).Clicked() {
+			})
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.Button(c, a.t("button.cancel")).Clicked() {
+					a.showServer = false
+				}
+				if ui.PrimaryButton(c, a.t("button.add")).Clicked() {
+					if err := a.Core.AddServer(a.serverName, a.serverURL); err != nil {
+						c.Toast(err.Error())
+					} else {
+						a.serverName, a.serverURL = "", ""
 						a.showServer = false
 					}
-					if ui.PrimaryButton(c, a.t("button.add")).Clicked() {
-						if err := a.Core.AddServer(a.serverName, a.serverURL); err != nil {
-							c.Toast(err.Error())
-						} else {
-							a.serverName, a.serverURL = "", ""
-							a.showServer = false
-						}
-					}
-				})
+				}
 			})
 		})
 	}
 	if a.remarkInbox != "" {
 		open := true
 		ui.Modal(c, &open, func() {
-			ui.Column(c).Width(360).Padding(16).Gap(10).Children(func() {
-				ui.Text(c, a.t("dialog.remark")).Bold()
+			ui.Column(c).Gap(10).Children(func() {
 				ui.TextInput(c, &a.remarkDraft).Placeholder(a.t("label.remarkHint"))
 				ui.Row(c).Gap(8).Children(func() {
 					if ui.Button(c, a.t("button.cancel")).Clicked() {

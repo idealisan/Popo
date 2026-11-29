@@ -54,6 +54,10 @@ type Desktop struct {
 	lang            string
 	langChoice      string
 	settingsSection string
+	settingsTab     int
+	navSelection    string
+	messageList     ui.ListState
+	contactList     ui.ListState
 }
 
 func main() {
