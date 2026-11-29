@@ -105,6 +105,7 @@ type PeopleCache struct {
 
 // Data is everything except the identity, persisted as data.json.
 type Data struct {
+	Language string                  `json:"language"`
 	Contacts []*Contact              `json:"contacts"`
 	Rooms    []string                `json:"rooms"`
 	Unread   map[string]int          `json:"unread"`
@@ -117,6 +118,7 @@ type Data struct {
 
 func newData() Data {
 	return Data{
+		Language: "en",
 		Contacts: []*Contact{},
 		Rooms:    []string{"default"},
 		Unread:   map[string]int{},

@@ -19,6 +19,7 @@ var (
 
 // Snapshot is an immutable copy of the state used by the UI view.
 type Snapshot struct {
+	Language   string
 	Profile    Profile
 	Contacts   []Contact
 	Rooms      []string
@@ -71,6 +72,7 @@ func (c *Core) snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := Snapshot{
+		Language:   c.Store.Data.Language,
 		Connected:  c.connected,
 		Status:     c.status,
 		Incoming:   c.incoming,
@@ -140,6 +142,17 @@ func (c *Core) CreateIdentity(nickname string) error {
 	}
 	c.notify()
 	return nil
+}
+
+func (c *Core) SetLanguage(lang string) {
+	if lang != "en" && lang != "zh" {
+		lang = "en"
+	}
+	c.mu.Lock()
+	c.Store.Data.Language = lang
+	c.mu.Unlock()
+	_ = c.Store.SaveData(c.Store.Data)
+	c.notify()
 }
 
 func (c *Core) SetActiveConversation(conv string) {

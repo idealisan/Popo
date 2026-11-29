@@ -50,6 +50,9 @@ type Desktop struct {
 	lastErr        string
 	requestOpen    bool
 	shownRequestID string
+
+	lang       string
+	langChoice string
 }
 
 func main() {
@@ -73,6 +76,12 @@ func main() {
 	app := &Desktop{
 		Core: c, screen: "public", room: "default",
 		showSetup: !c.HasIdentity(), setupName: "User" + randomSuffix(),
+	}
+	if !app.showSetup {
+		s := c.Snapshot()
+		app.nicknameDraft = s.Profile.Nickname
+		app.lang = s.Language
+		app.langChoice = languageName(s.Language)
 	}
 	c.SetOnChange(func() {
 		app.winMu.Lock()

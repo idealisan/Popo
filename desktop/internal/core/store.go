@@ -64,6 +64,9 @@ func OpenStore(dir string) (*Store, error) {
 
 func normalizeData(d Data) Data {
 	base := newData()
+	if d.Language != "en" && d.Language != "zh" {
+		d.Language = base.Language
+	}
 	if d.Contacts == nil {
 		d.Contacts = base.Contacts
 	}

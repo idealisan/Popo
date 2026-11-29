@@ -26,6 +26,12 @@ using the same identity.
 - Display names resolve in the same order: contact remark/default name →
   people cache → message sender name. Messages are de-duplicated by `msgId`.
 
+## Language
+
+The UI is available in English and Simplified Chinese. Change it under
+**Settings → Language**; the choice is saved in `data.json` and applies on the
+next frame. All interface strings live in `i18n.go`.
+
 ## Data
 
 Identity: `profile.json`. Everything else (contacts, rooms, unread counts,
