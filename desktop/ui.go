@@ -11,7 +11,7 @@ import (
 
 var mutedColor = ui.RGB(145, 145, 145)
 
-var gearIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
+var gearIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`))
 
 var plusIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
 
@@ -72,7 +72,7 @@ func (a *Desktop) view(c *ui.Context) {
 				})
 				ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
 					ui.ButtonBase(c).OnClick(func() { a.showRoom = true }).Children(func() {
-						ui.Text(c, a.t("button.add")+" "+a.t("section.rooms")).FontSize(11).TextColor(mutedColor).Grow(1)
+						ui.Text(c, a.t("button.add")+" "+a.t("section.rooms")).TextColor(mutedColor).Grow(1)
 						ui.Icon(c, plusIcon).FontSize(12).TextColor(mutedColor)
 					})
 					for _, room := range s.Rooms {
@@ -90,7 +90,7 @@ func (a *Desktop) view(c *ui.Context) {
 					a.screen = "contacts"
 					a.navSelection = "contacts"
 				}).Children(func() {
-					ui.Text(c, a.t("section.contacts")).Bold().FontSize(11).Grow(1)
+					ui.Text(c, a.t("section.contacts")).Bold().Grow(1)
 					ui.Icon(c, gearIcon).FontSize(13).TextColor(c.Theme().TextMuted)
 				})
 				for _, ct := range s.Contacts {
@@ -557,18 +557,6 @@ func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
 
 func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
 	ui.Form(c, func() {
-		ui.Field(c, a.t("label.nickname"), func() {
-			ui.Row(c).Gap(8).Children(func() {
-				ui.TextInput(c, &a.nicknameDraft).Width(220)
-				if ui.Button(c, a.t("button.save")).Clicked() {
-					if err := a.Core.SetNickname(a.nicknameDraft); err != nil {
-						c.Toast(err.Error())
-					} else {
-						c.Toast(a.t("toast.nickname"))
-					}
-				}
-			})
-		})
 		ui.Field(c, a.t("label.language"), func() {
 			if a.langChoice == "" {
 				a.langChoice = languageName(s.Language)
@@ -595,14 +583,29 @@ func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
 			ui.Textf(c, "#%s", s.Profile.Tag)
 		})
 	})
+	ui.Form(c, func() {
+		ui.Field(c, a.t("label.nickname"), func() {
+			ui.Row(c).Gap(8).Children(func() {
+				ui.TextInput(c, &a.nicknameDraft).Width(220)
+				if ui.Button(c, a.t("button.save")).Clicked() {
+					if err := a.Core.SetNickname(a.nicknameDraft); err != nil {
+						c.Toast(err.Error())
+					} else {
+						c.Toast(a.t("toast.nickname"))
+					}
+				}
+			})
+		})
+	})
+	ui.Divider(c)
 	a.settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID, true)
 	a.settingRow(c, a.t("field.card"), s.Profile.CardUUID, true)
 	a.settingRow(c, a.t("field.clientId"), s.Profile.ClientID, true)
 	a.settingRow(c, a.t("field.keyExchange"), "RSA-2048 OAEP (SHA-256)", false)
 }
 
-// settingRow renders a label/value pair. Copyable values get a tiny SVG copy
-// button next to them; the UI only reads the data snapshot and never edits it.
+// settingRow renders a label/value pair. Copyable values are clickable text;
+// the UI only reads the data snapshot and never edits it directly.
 func (a *Desktop) settingRow(c *ui.Context, label, value string, copyable bool) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).Width(110)
