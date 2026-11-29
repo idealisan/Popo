@@ -55,6 +55,9 @@ type Desktop struct {
 	langChoice      string
 	settingsSection string
 	settingsTab     int
+	searchOpen      bool
+	messageQuery    string
+	contactsPath    string
 	navSelection    string
 	messageList     ui.ListState
 	contactList     ui.ListState

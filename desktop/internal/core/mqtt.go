@@ -156,6 +156,22 @@ func (m *MQTT) Publish(topic string, payload any, qos byte, withExpiry bool) err
 	return err
 }
 
+// PublishPresence announces online status. Like the web client, the app only
+// publishes presence; it does not subscribe to chat/presence/+.
+func (m *MQTT) PublishPresence(p Profile) error {
+	if m.cm == nil {
+		return errNotConnected
+	}
+	payload, err := json.Marshal(map[string]any{
+		"userId": p.InboxUUID, "nickname": p.Nickname, "tag": p.Tag,
+		"status": "online", "timestamp": time.Now().UnixMilli(),
+	})
+	if err != nil {
+		return err
+	}
+	return m.PublishRaw("chat/presence/"+p.InboxUUID, payload, 0)
+}
+
 func (m *MQTT) PublishRaw(topic string, payload []byte, qos byte) error {
 	if m.cm == nil {
 		return errNotConnected

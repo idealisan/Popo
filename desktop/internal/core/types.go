@@ -98,6 +98,14 @@ type PeopleEntry struct {
 	CardUUID  string `json:"cardUuid"`
 }
 
+// Stranger is a public-chat sender who is not in the contact list yet.
+type Stranger struct {
+	CardUUID  string `json:"cardUuid"`
+	InboxUUID string `json:"inboxUuid"`
+	Name      string `json:"name"`
+	Tag       string `json:"tag"`
+}
+
 type PeopleCache struct {
 	ByCard  map[string]PeopleEntry `json:"byCard"`
 	ByInbox map[string]PeopleEntry `json:"byInbox"`

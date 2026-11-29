@@ -29,6 +29,7 @@ type Snapshot struct {
 	Pending    []*Pending
 	Requests   map[string]*CardRequest
 	Incoming   *CardRequest
+	Stranger   *Stranger
 	People     PeopleCache
 	Connected  bool
 	Status     string
@@ -43,6 +44,7 @@ type Core struct {
 	connected  bool
 	status     string
 	incoming   *CardRequest
+	stranger   *Stranger
 	activeConv string
 	onChange   func()
 }
@@ -76,6 +78,7 @@ func (c *Core) snapshot() Snapshot {
 		Connected:  c.connected,
 		Status:     c.status,
 		Incoming:   c.incoming,
+		Stranger:   c.stranger,
 		ActiveConv: c.activeConv,
 	}
 	if c.Store.Profile != nil {
@@ -204,6 +207,14 @@ func (c *Core) onConnected(ok bool, status string) {
 	c.mu.Unlock()
 	c.notify()
 	if ok {
+		c.mu.Lock()
+		if c.Store.Profile != nil {
+			p := *c.Store.Profile
+			c.mu.Unlock()
+			_ = c.MQTT.PublishPresence(p)
+		} else {
+			c.mu.Unlock()
+		}
 		c.retryPending()
 	}
 }
@@ -366,6 +377,9 @@ func (c *Core) handlePublic(topic string, m map[string]any) bool {
 		return false
 	}
 	name, tag, inbox := strField(m, "senderName"), strField(m, "senderTag"), strField(m, "senderInbox")
+	if card != "" && c.contactByCard(card) == nil {
+		c.stranger = &Stranger{CardUUID: card, InboxUUID: inbox, Name: name, Tag: tag}
+	}
 	c.updatePeople(card, inbox, name, tag)
 	c.appendIncoming(conv, Message{
 		MsgID: msgID, Conversation: conv, SenderCard: card,
@@ -378,10 +392,23 @@ func (c *Core) handlePublic(topic string, m map[string]any) bool {
 
 func (c *Core) handleDirect(topic string, m map[string]any) bool {
 	kind := strField(m, "type")
+	inbox := strField(m, "senderInbox")
 	if kind == "CARD_ACK" {
+		// Legacy clients sent the acknowledgement on the private topic. An
+		// unknown sender there means they accepted our card request.
+		if strings.HasPrefix(topic, "chat/private/") && inbox != "" && c.contactByInbox(inbox) == nil {
+			c.Store.Data.Contacts = append(c.Store.Data.Contacts, &Contact{
+				InboxUUID: inbox, CardUUID: strField(m, "senderCard"),
+				Tag: strField(m, "senderTag"), DefaultName: strField(m, "senderName"),
+				AddedAt: time.Now().UnixMilli(),
+			})
+			if c.stranger != nil && c.stranger.CardUUID == strField(m, "senderCard") {
+				c.stranger = nil
+			}
+			return true
+		}
 		return false
 	}
-	inbox := strField(m, "senderInbox")
 	if inbox == "" {
 		inbox = topicRoom(topic)
 	}
@@ -451,6 +478,9 @@ func (c *Core) handleCardMessage(m map[string]any) bool {
 			PairTopic: pair, AddedAt: time.Now().UnixMilli(),
 		}
 		c.Store.Data.Contacts = append(c.Store.Data.Contacts, ct)
+		if c.stranger != nil && c.stranger.CardUUID == ct.CardUUID {
+			c.stranger = nil
+		}
 		c.sendCardAck(pair)
 		delete(c.Store.Data.Requests, "out_"+ct.CardUUID)
 		return true
@@ -497,7 +527,15 @@ func (c *Core) SendPublic(room, content string) error {
 	}
 	c.mu.Unlock()
 	if err := c.MQTT.Publish("chat/public/"+room, payload, 0, false); err != nil {
-		return err
+		c.mu.Lock()
+		c.Store.Data.Pending = append(c.Store.Data.Pending, &Pending{
+			MsgID: uuidPrefix("pending_"), TargetView: "public", TargetRoom: room,
+			Content: content, Timestamp: time.Now().UnixMilli(),
+		})
+		c.mu.Unlock()
+		_ = c.Store.SaveData(c.Store.Data)
+		c.notify()
+		return nil
 	}
 	c.mu.Lock()
 	conv := "public:" + room
@@ -710,6 +748,9 @@ func (c *Core) AcceptRequest(msgID string) error {
 		AddedAt: time.Now().UnixMilli(),
 	}
 	c.Store.Data.Contacts = append(c.Store.Data.Contacts, ct)
+	if c.stranger != nil && c.stranger.CardUUID == ct.CardUUID {
+		c.stranger = nil
+	}
 	delete(c.Store.Data.Requests, msgID)
 	if c.incoming != nil && c.incoming.MsgID == msgID {
 		c.incoming = nil
@@ -767,6 +808,64 @@ func (c *Core) DismissIncoming() {
 	c.incoming = nil
 	c.mu.Unlock()
 	c.notify()
+}
+
+func (c *Core) DismissStranger() {
+	c.mu.Lock()
+	c.stranger = nil
+	c.mu.Unlock()
+	c.notify()
+}
+
+// InboxForCard resolves a public sender's card to a known contact's inbox.
+func (c *Core) InboxForCard(card string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ct := c.contactByCard(card); ct != nil {
+		return ct.InboxUUID
+	}
+	return ""
+}
+
+func (c *Core) ExportContacts() ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return json.MarshalIndent(map[string]any{
+		"version": "1.0", "contacts": c.Store.Data.Contacts,
+	}, "", "  ")
+}
+
+func (c *Core) ImportContacts(b []byte) error {
+	var in struct {
+		Contacts []*Contact `json:"contacts"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	saved := false
+	defer func() {
+		c.mu.Unlock()
+		if saved {
+			c.notify()
+		}
+	}()
+	seen := map[string]bool{}
+	for _, ct := range c.Store.Data.Contacts {
+		seen[ct.InboxUUID] = true
+	}
+	for _, ct := range in.Contacts {
+		if ct.InboxUUID == "" || seen[ct.InboxUUID] {
+			continue
+		}
+		c.Store.Data.Contacts = append(c.Store.Data.Contacts, ct)
+		seen[ct.InboxUUID] = true
+	}
+	if err := c.Store.SaveData(c.Store.Data); err != nil {
+		return err
+	}
+	saved = true
+	return nil
 }
 
 func (c *Core) SetRemark(inbox, remark string) {

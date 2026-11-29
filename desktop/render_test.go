@@ -29,9 +29,14 @@ func TestRenderUI(t *testing.T) {
 	c.SetOnChange(func() {})
 
 	c.Store.Data.Messages["public:default"] = []core.Message{
-		{MsgID: "1", Conversation: "public:default", SenderName: "Bob", SenderTag: "FDEFFB", Type: "text", Content: "hi", Timestamp: 1764400000000},
-		{MsgID: "2", Conversation: "public:default", SenderName: "Alice", SenderTag: "017B3A", Type: "text", Content: "hello there", Timestamp: 1764400060000},
+		{MsgID: "1", Conversation: "public:default", SenderCard: "card_bob", SenderName: "Bob", SenderTag: "FDEFFB", Type: "text", Content: "hi", Timestamp: 1764400000000},
+		{MsgID: "2", Conversation: "public:default", SenderCard: c.Store.Profile.CardUUID, SenderName: "Alice", SenderTag: c.Store.Profile.Tag, Type: "text", Content: "hello there", Timestamp: 1764400060000},
 	}
+	c.Store.Data.Contacts = []*core.Contact{{
+		InboxUUID: "inbox_bob", CardUUID: "card_bob", Tag: "FDEFFB",
+		DefaultName: "Bob", PairTopic: "chat/pair/abc", AddedAt: 1,
+		LastMessage: "hi", LastMessageTime: 1764400000000,
+	}}
 
 	app := &Desktop{
 		Core: c, screen: "public", room: "default",
@@ -40,13 +45,38 @@ func TestRenderUI(t *testing.T) {
 	tt := ui.NewTester(app.view, 1100, 760)
 	writeRender(t, tt.Image(), "TMP/render-chat.png")
 
-	app.screen = "settings"
-	tt.Frame()
-	writeRender(t, tt.Image(), "TMP/render-settings.png")
-
 	app.screen = "contacts"
 	tt.Frame()
 	writeRender(t, tt.Image(), "TMP/render-contacts.png")
+
+	app.screen = "settings"
+	for tab, name := range []string{"general", "identity", "servers", "backup"} {
+		app.settingsTab = tab
+		tt.Frame()
+		writeRender(t, tt.Image(), "TMP/render-settings-"+name+".png")
+	}
+
+	app.screen = "public"
+	app.showRoom = true
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-dialog-room.png")
+	app.showRoom = false
+
+	app.showContact = true
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-dialog-contact.png")
+	app.showContact = false
+
+	app.showServer = true
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-dialog-server.png")
+	app.showServer = false
+
+	app.remarkInbox = "inbox_bob"
+	app.remarkDraft = "Bob"
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-dialog-remark.png")
+	app.remarkInbox = ""
 }
 
 func writeRender(t *testing.T, img image.Image, path string) {

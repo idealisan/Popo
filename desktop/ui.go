@@ -164,6 +164,17 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 	if len(msgs) > 500 {
 		msgs = msgs[len(msgs)-500:]
 	}
+	if a.searchOpen && a.messageQuery != "" {
+		q := strings.ToLower(a.messageQuery)
+		filtered := []core.Message{}
+		for _, m := range msgs {
+			if strings.Contains(strings.ToLower(m.Content), q) ||
+				strings.Contains(strings.ToLower(a.Core.DisplayName(m)), q) {
+				filtered = append(filtered, m)
+			}
+		}
+		msgs = filtered
+	}
 
 	ui.Column(c).Fill().AlignItems(ui.Stretch).Gap(8).Children(func() {
 		ui.Toolbar(c, func() {
@@ -173,16 +184,19 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 				ui.Textf(c, "● %s", a.connectionText(s)).FontSize(11)
 			})
 			ui.Spacer(c).Grow(1)
-			ui.MenuButton(c, "⋯", func(m *ui.Menu) {
-				if m.Item(a.t("button.history")).Chosen() {
+			ui.MenuButton(c, "⋯", func(menu *ui.Menu) {
+				if menu.Item(a.t("button.search")).Chosen() {
+					a.searchOpen = !a.searchOpen
+				}
+				if menu.Item(a.t("button.history")).Chosen() {
 					a.exportChat(c, conv, s)
 				}
-				if m.Item(a.t("button.clear")).Chosen() {
+				if menu.Item(a.t("button.clear")).Chosen() {
 					a.Core.ClearConversation(conv)
 					c.Toast(a.t("toast.cleared"))
 				}
 				if a.screen == "public" && a.room != "default" {
-					if m.Item(a.t("button.leave")).Chosen() {
+					if menu.Item(a.t("button.leave")).Chosen() {
 						a.Core.LeaveRoom(a.room)
 						a.room = "default"
 					}
@@ -191,10 +205,41 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 		})
 		ui.Divider(c)
 
+		if a.searchOpen {
+			ui.Row(c).Gap(8).Children(func() {
+				ui.SearchField(c, &a.messageQuery).Grow(1)
+				if ui.Button(c, a.t("button.cancel")).Clicked() {
+					a.searchOpen = false
+					a.messageQuery = ""
+				}
+			})
+		}
+		if a.screen == "public" && s.Stranger != nil {
+			stranger := s.Stranger
+			ui.Row(c).Gap(8).Padding(8, 10).Children(func() {
+				ui.Avatar(c, stranger.Name, nil)
+				ui.Textf(c, a.t("label.stranger"), stranger.Name, stranger.Tag).Grow(1)
+				if ui.Button(c, a.t("button.addContact")).Clicked() {
+					if err := a.Core.SendCardRequest(stranger.CardUUID); err != nil {
+						c.Toast(err.Error())
+					} else {
+						a.Core.DismissStranger()
+					}
+				}
+				if ui.Button(c, a.t("dialog.ignore")).Clicked() {
+					a.Core.DismissStranger()
+				}
+			})
+		}
+
 		if len(msgs) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
 				ui.Avatar(c, title, nil)
-				ui.Text(c, a.t("label.noMessages"))
+				if a.searchOpen && a.messageQuery != "" {
+					ui.Text(c, a.t("label.noResults"))
+				} else {
+					ui.Text(c, a.t("label.noMessages"))
+				}
 			})
 		} else {
 			a.messageList.FollowEnd = true
@@ -210,6 +255,23 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 						)
 						ui.Text(c, m.Content)
 					})
+					if a.screen == "public" && m.SenderCard != "" && m.SenderCard != s.Profile.CardUUID {
+						card := m.SenderCard
+						ui.MenuButton(c, "⋯", func(menu *ui.Menu) {
+							if menu.Item(a.t("button.addContact")).Chosen() {
+								if err := a.Core.SendCardRequest(card); err != nil {
+									c.Toast(err.Error())
+								}
+							}
+							if inbox := a.Core.InboxForCard(card); inbox != "" {
+								if menu.Item(a.t("button.chat")).Chosen() {
+									a.screen = "private"
+									a.contact = inbox
+									a.Core.SetActiveConversation("private:" + inbox)
+								}
+							}
+						})
+					}
 				})
 			}).Grow(1)
 		}
@@ -271,11 +333,27 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 	ui.Column(c).Fill().Gap(10).Children(func() {
 		ui.Toolbar(c, func() {
 			ui.Text(c, a.t("section.contacts")).FontSize(18).Bold().Grow(1)
+			if ui.Button(c, a.t("button.exportContacts")).Clicked() {
+				a.exportToFile("contacts.json", func() ([]byte, error) { return a.Core.ExportContacts() }, c)
+			}
 			if ui.Button(c, a.t("button.addContact")).Clicked() {
 				a.showContact = true
 			}
 		})
-		ui.SearchField(c, &a.search)
+		ui.Row(c).Gap(8).Children(func() {
+			ui.SearchField(c, &a.search).Grow(1)
+			ui.TextInput(c, &a.contactsPath).Placeholder(a.t("label.contactsHint"))
+			if ui.Button(c, a.t("button.importAll")).Clicked() {
+				b, err := readFile(a.contactsPath)
+				if err != nil {
+					c.Toast(err.Error())
+				} else if err := a.Core.ImportContacts(b); err != nil {
+					c.Toast(err.Error())
+				} else {
+					c.Toast(a.t("toast.imported"))
+				}
+			}
+		})
 		if len(s.Contacts) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Avatar(c, s.Profile.Nickname, nil)
@@ -395,11 +473,16 @@ func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
 			ui.Textf(c, "#%s", s.Profile.Tag)
 		})
 	})
-	ui.Form(c, func() {
-		ui.Field(c, a.t("field.inbox"), func() { ui.Text(c, s.Profile.InboxUUID) })
-		ui.Field(c, a.t("field.card"), func() { ui.Text(c, s.Profile.CardUUID) })
-		ui.Field(c, a.t("field.clientId"), func() { ui.Text(c, s.Profile.ClientID) })
-		ui.Field(c, a.t("label.keyExchange"), func() { ui.Text(c, "RSA-2048 / SHA-256") })
+	settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID)
+	settingRow(c, a.t("field.card"), s.Profile.CardUUID)
+	settingRow(c, a.t("field.clientId"), s.Profile.ClientID)
+	settingRow(c, a.t("field.keyExchange"), "RSA-2048 OAEP (SHA-256)")
+}
+
+func settingRow(c *ui.Context, label, value string) {
+	ui.Row(c).Gap(12).Children(func() {
+		ui.Text(c, label).Width(110)
+		ui.Text(c, value).Grow(1)
 	})
 }
 
@@ -484,6 +567,7 @@ func languageName(code string) string {
 func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 	if a.showRoom {
 		ui.Modal(c, &a.showRoom, func() {
+			ui.Text(c, a.t("dialog.createRoom")).Bold()
 			ui.Form(c, func() {
 				ui.Field(c, a.t("label.roomId"), func() {
 					ui.TextInput(c, &a.newRoom).Placeholder(a.t("label.roomHint"))
@@ -509,6 +593,7 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 	if a.showContact {
 		ui.Modal(c, &a.showContact, func() {
 			ui.Column(c).Gap(10).Children(func() {
+				ui.Text(c, a.t("dialog.addContact")).Bold()
 				ui.Text(c, a.t("dialog.addContactDesc"))
 				ui.Form(c, func() {
 					ui.Field(c, a.t("label.cardUuid"), func() {
@@ -534,6 +619,7 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 	}
 	if a.showServer {
 		ui.Modal(c, &a.showServer, func() {
+			ui.Text(c, a.t("dialog.addServer")).Bold()
 			ui.Form(c, func() {
 				ui.Field(c, a.t("label.name"), func() { ui.TextInput(c, &a.serverName) })
 				ui.Field(c, a.t("label.url"), func() { ui.TextInput(c, &a.serverURL).Placeholder(a.t("label.urlHint")) })
@@ -557,6 +643,7 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 		open := true
 		ui.Modal(c, &open, func() {
 			ui.Column(c).Gap(10).Children(func() {
+				ui.Text(c, a.t("dialog.remark")).Bold()
 				ui.TextInput(c, &a.remarkDraft).Placeholder(a.t("label.remarkHint"))
 				ui.Row(c).Gap(8).Children(func() {
 					if ui.Button(c, a.t("button.cancel")).Clicked() {
