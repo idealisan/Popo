@@ -51,8 +51,9 @@ type Desktop struct {
 	requestOpen    bool
 	shownRequestID string
 
-	lang       string
-	langChoice string
+	lang            string
+	langChoice      string
+	settingsSection string
 }
 
 func main() {

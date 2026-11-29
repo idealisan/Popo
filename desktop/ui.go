@@ -112,7 +112,7 @@ func (a *Desktop) sidebar(c *ui.Context, s core.Snapshot) {
 			}
 		}
 
-		ui.Spacer(c).Grow(1)
+		ui.Divider(c)
 		if ui.Button(c, a.t("button.settings")).FillWidth().Clicked() {
 			a.screen = "settings"
 		}
@@ -313,10 +313,52 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 	})
 }
 
+// settingsView uses a two-pane layout: a compact section list on the left and
+// one focused panel on the right. Each panel groups related controls so no
+// long, mixed column of unrelated buttons is shown at once.
 func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
-	ui.Scroll(c).Fill().Children(func() {
-		ui.Text(c, a.t("button.settings")).FontSize(18).Bold()
+	if a.settingsSection == "" {
+		a.settingsSection = "general"
+	}
+	sections := []struct{ key, label string }{
+		{"general", a.t("section.general")},
+		{"identity", a.t("label.identity")},
+		{"servers", a.t("label.servers")},
+		{"backup", a.t("label.backup")},
+	}
+	ui.Row(c).Fill().Gap(16).AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).Width(168).Gap(2).Children(func() {
+			for _, sec := range sections {
+				label := sec.label
+				if a.settingsSection == sec.key {
+					label = "› " + label
+				}
+				if ui.Button(c, label).FillWidth().Clicked() {
+					a.settingsSection = sec.key
+				}
+			}
+		})
+		ui.Column(c).Grow(1).Children(func() {
+			ui.Scroll(c).Grow(1).Children(func() {
+				switch a.settingsSection {
+				case "identity":
+					a.settingsIdentity(c, s)
+				case "servers":
+					a.settingsServers(c, s)
+				case "backup":
+					a.settingsBackup(c, s)
+				default:
+					a.settingsGeneral(c, s)
+				}
+			})
+		})
+	})
+}
 
+func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
+	ui.Column(c).Fill().Gap(8).Children(func() {
+		ui.Text(c, a.t("section.general")).FontSize(18).Bold()
+		ui.Divider(c)
 		ui.Field(c, a.t("label.language"), func() {
 			if a.langChoice == "" {
 				a.langChoice = languageName(s.Language)
@@ -330,51 +372,76 @@ func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
 				a.Core.SetLanguage(code)
 			}
 		})
-		ui.Divider(c)
+	})
+}
 
-		ui.Text(c, a.t("label.identity")).Bold()
-		ui.Textf(c, a.t("label.nicknameValue"), s.Profile.Nickname)
-		ui.Textf(c, a.t("label.fingerprintValue"), s.Profile.Tag)
-		ui.Textf(c, a.t("label.inbox"), s.Profile.InboxUUID)
-		ui.Textf(c, a.t("label.card"), s.Profile.CardUUID, s.Profile.Tag)
-		ui.Textf(c, a.t("label.clientId"), s.Profile.ClientID)
+func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
+	ui.Column(c).Fill().Gap(6).Children(func() {
+		ui.Text(c, a.t("label.identity")).FontSize(18).Bold()
+		ui.Divider(c)
+		settingRow(c, a.t("label.nickname"), s.Profile.Nickname)
+		settingRow(c, a.t("label.fingerprint"), s.Profile.Tag)
+		settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID)
+		settingRow(c, a.t("field.card"), s.Profile.CardUUID)
+		settingRow(c, a.t("field.clientId"), s.Profile.ClientID)
+		ui.Divider(c)
 		ui.Text(c, a.t("label.keyExchange"))
-		ui.Divider(c)
+	})
+}
 
-		ui.Text(c, a.t("label.servers")).Bold()
+func settingRow(c *ui.Context, label, value string) {
+	ui.Row(c).Gap(12).Children(func() {
+		ui.Text(c, label).Width(110)
+		ui.Text(c, value).Grow(1)
+	})
+}
+
+func (a *Desktop) settingsServers(c *ui.Context, s core.Snapshot) {
+	ui.Column(c).Fill().Gap(8).Children(func() {
+		ui.Text(c, a.t("label.servers")).FontSize(18).Bold()
+		ui.Divider(c)
 		for _, sv := range s.Servers {
 			srv := sv
-			ui.Row(c).Gap(6).Children(func() {
-				flag := ""
+			ui.Column(c).Gap(4).Children(func() {
+				title := srv.Name
 				if srv.Active {
-					flag = a.t("label.active")
+					title += a.t("label.active")
 				}
-				ui.Text(c, srv.Name+flag+" - "+srv.URL).Grow(1)
-				if ui.Button(c, a.t("button.use")).Clicked() {
-					if err := a.Core.UseServer(srv.ID); err != nil {
-						c.Toast(err.Error())
+				ui.Text(c, title).Bold()
+				ui.Text(c, srv.URL)
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c, a.t("button.use")).Clicked() {
+						if err := a.Core.UseServer(srv.ID); err != nil {
+							c.Toast(err.Error())
+						}
 					}
-				}
-				if ui.Button(c, a.t("button.test")).Clicked() {
-					if err := a.Core.TestServer(); err != nil {
-						c.Toast(err.Error())
-					} else {
-						c.Toast(a.t("toast.ping"))
+					if ui.Button(c, a.t("button.test")).Clicked() {
+						if err := a.Core.TestServer(); err != nil {
+							c.Toast(err.Error())
+						} else {
+							c.Toast(a.t("toast.ping"))
+						}
 					}
-				}
-				if ui.Button(c, a.t("button.remove")).Clicked() {
-					if err := a.Core.RemoveServer(srv.ID); err != nil {
-						c.Toast(err.Error())
+					if ui.Button(c, a.t("button.remove")).Clicked() {
+						if err := a.Core.RemoveServer(srv.ID); err != nil {
+							c.Toast(err.Error())
+						}
 					}
-				}
+				})
 			})
+			ui.Divider(c)
 		}
 		if ui.Button(c, a.t("button.addServer")).Clicked() {
 			a.showServer = true
 		}
-		ui.Divider(c)
+	})
+}
 
-		ui.Text(c, a.t("label.backup")).Bold()
+func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
+	ui.Column(c).Fill().Gap(8).Children(func() {
+		ui.Text(c, a.t("label.backup")).FontSize(18).Bold()
+		ui.Divider(c)
+		ui.Text(c, a.t("label.export")).Bold()
 		ui.Row(c).Gap(6).Children(func() {
 			if ui.Button(c, a.t("button.exportIdentity")).Clicked() {
 				a.exportToFile("identity.json", func() ([]byte, error) { return a.Core.ExportIdentity() }, c)
@@ -383,6 +450,8 @@ func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
 				a.exportToFile("popo-backup.json", func() ([]byte, error) { return a.Core.ExportAll() }, c)
 			}
 		})
+		ui.Divider(c)
+		ui.Text(c, a.t("label.import")).Bold()
 		ui.Row(c).Gap(6).Children(func() {
 			ui.TextInput(c, &a.importPath).Grow(1).Placeholder(a.t("label.importHint"))
 			if ui.Button(c, a.t("button.importAll")).Clicked() {
