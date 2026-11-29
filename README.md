@@ -1,3 +1,11 @@
+# Popo
+
+Popo also has a native desktop client: see [`desktop/README.md`](desktop/README.md).
+It is a pure Go (no CGO) mygo app that talks to the same MQTT brokers and uses
+the same identities and message formats as the web app.
+
+---
+
 # Popo — Deployment Manual (Cloudflare Workers)
 
 Popo is a backend-free, decentralized MQTT-over-WebSocket chat app. It is a

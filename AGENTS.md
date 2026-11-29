@@ -17,6 +17,14 @@ Popo — a backend-free, decentralized MQTT-over-WebSocket chat app. Everything 
 - 部署：GitHub Actions `.github/workflows/android-release.yml`，**仅在 Release 发布（published）时**构建 `assembleRelease` 并把 APK 附到该 Release；push/PR 从不触发。
 
 
+## Desktop (desktop/)
+- 纯 Go、无 CGO（`CGO_ENABLED=0`）的原生桌面客户端，GUI 用 mygo native UI（不用 webview/JS）。go.mod 通过 `replace` 把 mygo 库和 CLI 都锚定到同一个 commit，升级前不要改这行。
+- 与 web 版互通：MQTT 5 over WSS、同样的 topic/QoS/payload、同样的 RSA-OAEP 身份格式、名片交换状态机与显示名解析链。改动协议前先核对 `web/src/js/*.js`。
+- 数据存 OS 应用数据目录的 `profile.json` + `data.json`；不要写进仓库。
+- 验证方式：`cd desktop && CGO_ENABLED=0 go test ./... && CGO_ENABLED=0 go build ./...`。打包必须用 `go tool mygo build`：它在 Windows 自动加 `-H=windowsgui`，避免弹出控制台窗口；裸 `go build` 做不到。CI 见 `.github/workflows/desktop-release.yml`（Release 发布或手动触发，产 3 系统 × 2 架构共 6 个包）。
+- 本机网络直连外部服务不稳时，按当时的网络环境设置代理环境变量后再执行联网命令。
+
+
 ## Runtime & verification
 - Pure static frontend: **no build step, no tests, no linter, no CI**. Verification is manual browser testing. `package.json` exists only for wrangler (Cloudflare Workers deployment).
 - Node is installed locally at `~/.local/node/bin` (add to PATH). `npm install` from `web/` installs wrangler; the esbuild/workerd postinstall scripts must be approved (`npm approve-scripts esbuild workerd`).

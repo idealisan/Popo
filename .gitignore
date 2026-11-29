@@ -27,3 +27,8 @@ node_modules/
 # Debug artifacts
 *.exe
 chromedriver.log
+
+# Desktop (Go)
+desktop/TMP/
+desktop/build/
+desktop/artifacts/

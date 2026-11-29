@@ -1,0 +1,6 @@
+{
+  "name": "Popo",
+  "identifier": "com.idealisan.popo.desktop",
+  "version": "0.1.0",
+  "out": "build"
+}

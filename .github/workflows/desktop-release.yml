@@ -1,0 +1,57 @@
+name: Build Desktop App
+
+# Builds on a published release and on manual dispatch. Push/PR never trigger.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build 6 desktop targets
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+
+      - name: Build all platforms (CGO disabled)
+        working-directory: desktop
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go tool mygo build \
+            -platform darwin/arm64,darwin/amd64,linux/amd64,linux/arm64,windows/amd64,windows/arm64 \
+            -skip-dmg -skip-installer -skip-notarize \
+            -o build
+
+      - name: Package artifacts
+        working-directory: desktop
+        run: |
+          mkdir -p artifacts
+          for d in build/*/; do
+            name=$(basename "$d")
+            (cd build && zip -q -r "../artifacts/popo-desktop-$name.zip" "$name")
+          done
+          ls -lh artifacts
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: popo-desktop
+          path: desktop/artifacts/*.zip
+          if-no-files-found: error
+
+      - name: Attach archives to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: desktop/artifacts/*.zip
