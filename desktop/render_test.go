@@ -40,7 +40,8 @@ func TestRenderUI(t *testing.T) {
 
 	app := &Desktop{
 		Core: c, screen: "public", room: "default", drafts: map[string]string{},
-		nicknameDraft: "Alice", lang: "en", langChoice: "English",
+		selectedContacts: map[string]bool{},
+		nicknameDraft:    "Alice", lang: "en", langChoice: "English",
 	}
 	tt := ui.NewTester(app.view, 1100, 760)
 	writeRender(t, tt.Image(), "TMP/render-chat.png")
@@ -50,9 +51,25 @@ func TestRenderUI(t *testing.T) {
 	tt.SetSize(1100, 760)
 	tt.Frame()
 
+	app.screen = "private"
+	app.contact = "inbox_bob"
+	app.navSelection = "contact:inbox_bob"
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-chat-contact-selected.png")
+	app.screen = "public"
+	app.room = "default"
+	app.navSelection = "room:default"
+	tt.Frame()
+
 	app.screen = "contacts"
 	tt.Frame()
 	writeRender(t, tt.Image(), "TMP/render-contacts.png")
+	app.selectionMode = true
+	app.selectedContacts["inbox_bob"] = true
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-contacts-select.png")
+	app.selectionMode = false
+	app.selectedContacts = map[string]bool{}
 
 	app.screen = "settings"
 	for tab, name := range []string{"general", "identity", "servers", "backup"} {

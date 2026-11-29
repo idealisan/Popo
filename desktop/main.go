@@ -51,20 +51,22 @@ type Desktop struct {
 	requestOpen    bool
 	shownRequestID string
 
-	lang            string
-	langChoice      string
-	settingsSection string
-	settingsTab     int
-	searchOpen      bool
-	messageQuery    string
-	contactsPath    string
-	drafts          map[string]string
-	draftConv       string
-	showImport      bool
-	importKind      string
-	navSelection    string
-	messageList     ui.ListState
-	contactList     ui.ListState
+	lang             string
+	langChoice       string
+	settingsSection  string
+	settingsTab      int
+	searchOpen       bool
+	messageQuery     string
+	contactsPath     string
+	drafts           map[string]string
+	draftConv        string
+	selectionMode    bool
+	selectedContacts map[string]bool
+	showImport       bool
+	importKind       string
+	navSelection     string
+	messageList      ui.ListState
+	contactList      ui.ListState
 }
 
 func main() {
@@ -87,7 +89,8 @@ func main() {
 	}
 	app := &Desktop{
 		Core: c, screen: "public", room: "default", drafts: map[string]string{},
-		showSetup: !c.HasIdentity(), setupName: "User" + randomSuffix(),
+		selectedContacts: map[string]bool{},
+		showSetup:        !c.HasIdentity(), setupName: "User" + randomSuffix(),
 	}
 	if !app.showSetup {
 		s := c.Snapshot()

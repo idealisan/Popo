@@ -282,6 +282,24 @@ func (c *Core) updatePeople(card, inbox, name, tag string) {
 	}
 }
 
+// syncContactName keeps a contact's default name in step with the nickname the
+// peer puts in new messages. A user-set remark always wins and is never touched.
+func (c *Core) syncContactName(card, name, tag string) {
+	if card == "" || name == "" {
+		return
+	}
+	ct := c.contactByCard(card)
+	if ct == nil || ct.Remark != "" {
+		return
+	}
+	if ct.DefaultName != name {
+		ct.DefaultName = name
+	}
+	if tag != "" && ct.Tag != tag {
+		ct.Tag = tag
+	}
+}
+
 // displayName follows web's resolution chain: contact remark/default name,
 // then PeopleCache, then the senderName carried in the message.
 func (c *Core) displayName(m Message) string {
@@ -380,6 +398,7 @@ func (c *Core) handlePublic(topic string, m map[string]any) bool {
 	if card != "" && c.contactByCard(card) == nil {
 		c.stranger = &Stranger{CardUUID: card, InboxUUID: inbox, Name: name, Tag: tag}
 	}
+	c.syncContactName(card, name, tag)
 	c.updatePeople(card, inbox, name, tag)
 	c.appendIncoming(conv, Message{
 		MsgID: msgID, Conversation: conv, SenderCard: card,
@@ -421,6 +440,7 @@ func (c *Core) handleDirect(topic string, m map[string]any) bool {
 		return false
 	}
 	card, name, tag := strField(m, "senderCard"), strField(m, "senderName"), strField(m, "senderTag")
+	c.syncContactName(card, name, tag)
 	c.updatePeople(card, inbox, name, tag)
 	msg := Message{
 		MsgID: msgID, Conversation: conv, SenderCard: card, SenderInbox: inbox,
@@ -680,6 +700,7 @@ func (c *Core) SetNickname(nickname string) error {
 		return err
 	}
 	c.notify()
+	_ = c.MQTT.PublishPresence(p)
 	return nil
 }
 
@@ -905,6 +926,39 @@ func (c *Core) DeleteContact(inbox string) {
 	c.notify()
 }
 
+func (c *Core) BulkBlock(inboxes []string, blocked bool) {
+	c.mu.Lock()
+	for _, inbox := range inboxes {
+		if ct := c.contactByInbox(inbox); ct != nil {
+			ct.IsBlocked = blocked
+		}
+	}
+	c.mu.Unlock()
+	_ = c.Store.SaveData(c.Store.Data)
+	c.notify()
+}
+
+func (c *Core) BulkDelete(inboxes []string) {
+	c.mu.Lock()
+	out := c.Store.Data.Contacts[:0]
+	for _, ct := range c.Store.Data.Contacts {
+		keep := true
+		for _, inbox := range inboxes {
+			if ct.InboxUUID == inbox {
+				keep = false
+				break
+			}
+		}
+		if keep {
+			out = append(out, ct)
+		}
+	}
+	c.Store.Data.Contacts = out
+	c.mu.Unlock()
+	_ = c.Store.SaveData(c.Store.Data)
+	c.notify()
+}
+
 func (c *Core) AddServer(name, url string) error {
 	name = strings.TrimSpace(name)
 	url = strings.TrimSpace(url)
@@ -1106,5 +1160,8 @@ func (c *Core) ImportIdentity(b []byte) error {
 	}
 	c.mu.Unlock()
 	c.notify()
+	// The new identity has a different client ID and database, so reconnect.
+	c.MQTT.Stop()
+	go func() { _ = c.Start() }()
 	return nil
 }

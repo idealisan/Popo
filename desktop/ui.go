@@ -11,6 +11,10 @@ import (
 
 var mutedColor = ui.RGB(145, 145, 145)
 
+var gearIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
+
+var plusIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
+
 // splitTag separates "Name [#ABC123]" into the name and the muted tag part.
 func sameDay(a, b int64) bool {
 	ta, tb := time.UnixMilli(a), time.UnixMilli(b)
@@ -62,6 +66,10 @@ func (a *Desktop) view(c *ui.Context) {
 					})
 				})
 				ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
+					ui.ButtonBase(c).OnClick(func() { a.showRoom = true }).Children(func() {
+						ui.Text(c, a.t("button.add")+" "+a.t("section.rooms")).FontSize(11).TextColor(mutedColor).Grow(1)
+						ui.Icon(c, plusIcon).FontSize(12).TextColor(mutedColor)
+					})
 					for _, room := range s.Rooms {
 						r := room
 						ui.SidebarItem(c, "room:"+r, nil, "#"+r).Children(func() {
@@ -71,14 +79,26 @@ func (a *Desktop) view(c *ui.Context) {
 						})
 					}
 				})
-				// "Contacts" is both the section title and the entry to the
-				// management page: one item, no duplicate "Manage" button.
-				ui.SidebarItem(c, "contacts", nil, a.t("section.contacts"))
+				// A section title that is also the entry to contact management:
+				// no border, no background, just the title and a small gear.
+				ui.ButtonBase(c).OnClick(func() {
+					a.screen = "contacts"
+					a.navSelection = "contacts"
+				}).Children(func() {
+					ui.Text(c, a.t("section.contacts")).Bold().FontSize(11).Grow(1)
+					ui.Icon(c, gearIcon).FontSize(13).TextColor(c.Theme().TextMuted)
+				})
 				for _, ct := range s.Contacts {
 					inbox := ct.InboxUUID
 					ui.SidebarItem(c, "contact:"+inbox, nil, ct.BaseName()).Children(func() {
 						if ct.Tag != "" {
-							ui.Text(c, "[#"+ct.Tag+"]").TextColor(mutedColor)
+							tag := ui.Text(c, "[#"+ct.Tag+"]")
+							// When selected, inherit the item's text color so the
+							// tag stays legible on both the accent and pressed
+							// backgrounds. Mute it only when unselected.
+							if a.navSelection != "contact:"+inbox {
+								tag = tag.TextColor(c.Theme().TextMuted)
+							}
 						}
 						if n := s.Unread["private:"+inbox]; n > 0 {
 							ui.Badge(c, fmt.Sprint(n))
@@ -236,6 +256,21 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 			})
 			ui.Spacer(c).Grow(1)
 			ui.MenuButton(c, "⋯", func(menu *ui.Menu) {
+				if a.screen == "public" && menu.Item(a.t("menu.copyRoom")).Chosen() {
+					c.WriteClipboard(a.room)
+					c.Toast(a.t("toast.copied"))
+				}
+				if a.screen == "private" && menu.Item(a.t("menu.copyCard")).Chosen() {
+					if inbox := a.contact; inbox != "" {
+						for _, ct := range s.Contacts {
+							if ct.InboxUUID == inbox {
+								c.WriteClipboard(ct.CardUUID)
+								c.Toast(a.t("toast.copied"))
+								break
+							}
+						}
+					}
+				}
 				if menu.Item(a.t("button.search")).Chosen() {
 					a.searchOpen = !a.searchOpen
 				}
@@ -375,10 +410,37 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 	ui.Column(c).Fill().Gap(10).Children(func() {
 		ui.Toolbar(c, func() {
 			ui.Text(c, a.t("section.contacts")).FontSize(18).Bold().Grow(1)
+			selectLabel := a.t("button.select")
+			if a.selectionMode {
+				selectLabel = a.t("button.done")
+			}
+			if ui.Button(c, selectLabel).Clicked() {
+				a.selectionMode = !a.selectionMode
+				if !a.selectionMode {
+					a.selectedContacts = map[string]bool{}
+				}
+			}
 			if ui.Button(c, a.t("button.addContact")).Clicked() {
 				a.showContact = true
 			}
 		})
+		if a.selectionMode {
+			ui.Row(c).Gap(8).Children(func() {
+				selected := selectedInboxes(a.selectedContacts)
+				if ui.Button(c, a.t("button.batchBlock")).Disabled(len(selected) == 0).Clicked() {
+					a.Core.BulkBlock(selected, true)
+					a.selectedContacts = map[string]bool{}
+				}
+				if ui.Button(c, a.t("button.batchUnblock")).Disabled(len(selected) == 0).Clicked() {
+					a.Core.BulkBlock(selected, false)
+					a.selectedContacts = map[string]bool{}
+				}
+				if ui.Button(c, a.t("button.batchDelete")).Disabled(len(selected) == 0).Clicked() {
+					a.Core.BulkDelete(selected)
+					a.selectedContacts = map[string]bool{}
+				}
+			})
+		}
 		ui.SearchField(c, &a.search)
 		if len(s.Contacts) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
@@ -409,6 +471,14 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 				})
 				if n := s.Unread["private:"+ct.InboxUUID]; n > 0 {
 					ui.Badge(c, fmt.Sprint(n))
+				}
+				if a.selectionMode {
+					checked := a.selectedContacts[ct.InboxUUID]
+					c.Key("sel-" + ct.InboxUUID)
+					if ui.Checkbox(c, &checked, "").Changed() {
+						a.selectedContacts[ct.InboxUUID] = checked
+					}
+					return
 				}
 				ui.MenuButton(c, "⋯", func(m *ui.Menu) {
 					if m.Item(a.t("button.chat")).Chosen() {
@@ -498,14 +568,16 @@ func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
 			if a.langChoice == "" {
 				a.langChoice = languageName(s.Language)
 			}
-			if ui.Select(c, &a.langChoice, []string{"English", "简体中文"}).Changed() {
-				code := "en"
-				if a.langChoice == "简体中文" {
-					code = "zh"
+			ui.Row(c).Width(180).Children(func() {
+				if ui.Select(c, &a.langChoice, []string{"English", "简体中文"}).Changed() {
+					code := "en"
+					if a.langChoice == "简体中文" {
+						code = "zh"
+					}
+					a.lang = code
+					a.Core.SetLanguage(code)
 				}
-				a.lang = code
-				a.Core.SetLanguage(code)
-			}
+			})
 		})
 	})
 }
@@ -602,6 +674,10 @@ func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
 		ui.Divider(c)
 		ui.Text(c, a.t("label.import")).Bold()
 		ui.Row(c).Gap(8).Children(func() {
+			if ui.Button(c, a.t("button.importIdentity")).Clicked() {
+				a.importKind = "identity"
+				a.showImport = true
+			}
 			if ui.Button(c, a.t("button.importContacts")).Clicked() {
 				a.importKind = "contacts"
 				a.showImport = true
@@ -634,10 +710,7 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 				})
 			})
 			ui.Row(c).Gap(8).Children(func() {
-				if ui.Button(c, a.t("button.cancel")).Clicked() {
-					a.showRoom = false
-				}
-				if ui.PrimaryButton(c, a.t("button.create")).Clicked() {
+				joinRoom := func() {
 					if err := a.Core.CreateRoom(a.newRoom); err != nil {
 						c.Toast(err.Error())
 					} else {
@@ -646,6 +719,15 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 						a.newRoom = ""
 						a.showRoom = false
 					}
+				}
+				if ui.Button(c, a.t("button.cancel")).Clicked() {
+					a.showRoom = false
+				}
+				if ui.Button(c, a.t("button.join")).Clicked() {
+					joinRoom()
+				}
+				if ui.PrimaryButton(c, a.t("button.create")).Clicked() {
+					joinRoom()
 				}
 			})
 		})
@@ -717,9 +799,12 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 						if err != nil {
 							c.Toast(err.Error())
 						} else {
-							if a.importKind == "contacts" {
+							switch a.importKind {
+							case "identity":
+								err = a.Core.ImportIdentity(b)
+							case "contacts":
 								err = a.Core.ImportContacts(b)
-							} else {
+							default:
 								err = a.Core.ImportAll(b)
 							}
 							if err != nil {
@@ -773,6 +858,16 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 			a.requestOpen = false
 		}
 	}
+}
+
+func selectedInboxes(m map[string]bool) []string {
+	out := []string{}
+	for inbox, on := range m {
+		if on {
+			out = append(out, inbox)
+		}
+	}
+	return out
 }
 
 func contains(items []string, value string) bool {
