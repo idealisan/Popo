@@ -54,8 +54,13 @@ func (a *Desktop) view(c *ui.Context) {
 		ui.Column(c).Width(236).AlignItems(ui.Stretch).Children(func() {
 			nav := ui.Sidebar(c, &a.navSelection, func() {
 				ui.SidebarSection(c, a.t("label.identity"), nil, func() {
-					ui.SidebarItem(c, "me", nil, s.Profile.Nickname).Children(func() {
-						ui.Badge(c, "#"+s.Profile.Tag)
+					// Identity is display-only, not an entry into settings.
+					ui.Row(c).Gap(8).Padding(6, 8).Children(func() {
+						ui.Avatar(c, s.Profile.Nickname, nil)
+						ui.Column(c).Gap(2).Children(func() {
+							ui.Text(c, s.Profile.Nickname).Bold()
+							ui.Text(c, "#"+s.Profile.Tag).TextColor(mutedColor)
+						})
 					})
 				})
 				ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
@@ -87,9 +92,11 @@ func (a *Desktop) view(c *ui.Context) {
 				a.applyNav()
 			}
 			ui.Divider(c)
-			if ui.Button(c, a.t("button.settings")).FillWidth().Clicked() {
-				a.screen = "settings"
-				a.navSelection = "settings"
+			bottomNav := ui.Sidebar(c, &a.navSelection, func() {
+				ui.SidebarItem(c, "settings", nil, a.t("button.settings"))
+			}).Width(236)
+			if bottomNav.Changed() {
+				a.applyNav()
 			}
 		})
 
@@ -126,9 +133,6 @@ func (a *Desktop) syncNav() {
 
 func (a *Desktop) applyNav() {
 	switch {
-	case a.navSelection == "me":
-		a.screen, a.settingsTab = "settings", 1
-		return
 	case a.navSelection == "contacts":
 		a.screen = "contacts"
 		return
