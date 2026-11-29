@@ -78,6 +78,11 @@ func TestRenderUI(t *testing.T) {
 		writeRender(t, tt.Image(), "TMP/render-settings-"+name+".png")
 	}
 
+	app.showSetup = true
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-setup.png")
+	app.showSetup = false
+
 	app.screen = "public"
 	app.showRoom = true
 	tt.Frame()

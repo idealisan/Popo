@@ -111,6 +111,9 @@ func (m *MQTT) subscribeAll(cm *autopaho.ConnectionManager) {
 		{Topic: "sys/cards/" + p.Profile.CardUUID, QoS: 1},
 		{Topic: "chat/public/default", QoS: 0},
 		{Topic: "test/response", QoS: 0},
+		// Desktop subscribes to presence so nickname changes propagate to
+		// history without waiting for a new chat message.
+		{Topic: "chat/presence/+", QoS: 0},
 	}
 	for _, room := range p.Rooms {
 		if room == "default" {

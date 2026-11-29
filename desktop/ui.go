@@ -52,6 +52,11 @@ func (a *Desktop) view(c *ui.Context) {
 	a.lang = s.Language
 	a.syncNav()
 
+	if a.showSetup {
+		ui.Column(c).Fill().Children(func() { a.setupView(c) })
+		return
+	}
+
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).Width(236).AlignItems(ui.Stretch).Children(func() {
 			nav := ui.Sidebar(c, &a.navSelection, func() {
@@ -651,9 +656,11 @@ func (a *Desktop) settingsServers(c *ui.Context, s core.Snapshot) {
 			})
 			ui.Divider(c)
 		}
-		if ui.Button(c, a.t("button.addServer")).Clicked() {
-			a.showServer = true
-		}
+		ui.Row(c).Children(func() {
+			if ui.Button(c, a.t("button.addServer")).Clicked() {
+				a.showServer = true
+			}
+		})
 	})
 }
 
@@ -770,7 +777,7 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 				if ui.Button(c, a.t("button.cancel")).Clicked() {
 					a.showServer = false
 				}
-				if ui.PrimaryButton(c, a.t("button.add")).Clicked() {
+				if ui.PrimaryButton(c, a.t("button.addAction")).Clicked() {
 					if err := a.Core.AddServer(a.serverName, a.serverURL); err != nil {
 						c.Toast(err.Error())
 					} else {

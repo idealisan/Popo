@@ -282,6 +282,45 @@ func (c *Core) updatePeople(card, inbox, name, tag string) {
 	}
 }
 
+// handlePresence applies nickname changes announced by other clients. The
+// identity (inbox/card) stays the same, so all of that sender's history is
+// re-labelled by looking it up again instead of trusting old name snapshots.
+func (c *Core) handlePresence(m map[string]any) bool {
+	inbox, name := strField(m, "userId"), strField(m, "nickname")
+	if inbox == "" || name == "" {
+		return false
+	}
+	tag := strField(m, "tag")
+	card := ""
+	if e, ok := c.Store.Data.People.ByInbox[inbox]; ok {
+		card = e.CardUUID
+	}
+	changed := false
+	if ct := c.contactByInbox(inbox); ct != nil {
+		card = ct.CardUUID
+		if ct.Remark == "" && ct.DefaultName != name {
+			ct.DefaultName = name
+			changed = true
+		}
+		if tag != "" && ct.Tag != tag {
+			ct.Tag = tag
+			changed = true
+		}
+	}
+	entry := PeopleEntry{Name: name, Tag: tag, InboxUUID: inbox, CardUUID: card}
+	if c.Store.Data.People.ByInbox[inbox] != entry {
+		c.Store.Data.People.ByInbox[inbox] = entry
+		changed = true
+	}
+	if card != "" {
+		if c.Store.Data.People.ByCard[card] != entry {
+			c.Store.Data.People.ByCard[card] = entry
+			changed = true
+		}
+	}
+	return changed
+}
+
 // syncContactName keeps a contact's default name in step with the nickname the
 // peer puts in new messages. A user-set remark always wins and is never touched.
 func (c *Core) syncContactName(card, name, tag string) {
@@ -305,6 +344,12 @@ func (c *Core) syncContactName(card, name, tag string) {
 func (c *Core) displayName(m Message) string {
 	if ct := c.contactByCard(m.SenderCard); ct != nil {
 		return ct.DisplayName()
+	}
+	// Older/imported records can lack a card but still carry an inbox.
+	if m.SenderCard == "" && m.SenderInbox != "" {
+		if ct := c.contactByInbox(m.SenderInbox); ct != nil {
+			return ct.DisplayName()
+		}
 	}
 	if m.SenderCard != "" {
 		if e, ok := c.Store.Data.People.ByCard[m.SenderCard]; ok && e.Name != "" {
@@ -367,6 +412,8 @@ func (c *Core) HandleIncoming(topic string, payload []byte) {
 	}()
 
 	switch {
+	case strings.HasPrefix(topic, "chat/presence/"):
+		changed = c.handlePresence(m)
 	case strings.HasPrefix(topic, "sys/cards/"):
 		changed = c.handleCardMessage(m)
 	case strings.HasPrefix(topic, "chat/public/"):
@@ -695,11 +742,25 @@ func (c *Core) SetNickname(nickname string) error {
 	c.mu.Lock()
 	c.Store.Profile.Nickname = strings.TrimSpace(nickname)
 	p := *c.Store.Profile
+	// Historical messages are snapshots; refresh our own copies so the local
+	// view also follows the current nickname immediately.
+	for conv, msgs := range c.Store.Data.Messages {
+		for i := range msgs {
+			if msgs[i].SenderCard == p.CardUUID ||
+				(p.InboxUUID != "" && msgs[i].SenderInbox == p.InboxUUID) {
+				msgs[i].SenderName = p.Nickname
+				msgs[i].SenderTag = p.Tag
+			}
+		}
+		c.Store.Data.Messages[conv] = msgs
+	}
 	c.mu.Unlock()
 	if err := c.Store.SaveProfile(&p); err != nil {
 		return err
 	}
+	_ = c.Store.SaveData(c.Store.Data)
 	c.notify()
+	// Presence carries the new nickname so peers can re-label history by ID.
 	_ = c.MQTT.PublishPresence(p)
 	return nil
 }
