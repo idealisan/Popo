@@ -34,11 +34,16 @@ next frame. All interface strings live in `i18n.go`.
 
 ## Data
 
-Identity: `profile.json`. Everything else (contacts, rooms, unread counts,
-servers, messages, offline queue, friend requests, people cache): `data.json`.
-Both live in the OS application-data directory (`~/Library/Application Support/PopoDesktop`
-on macOS). Settings has export/import for identity and for a full backup with
-the same JSON shape as the web app's `Export All Data`.
+Identity: a small `profile.json`. Everything else lives in a **pure Go SQLite
+database** (`modernc.org/sqlite`, no CGO) with tables for contacts, rooms,
+servers, messages, pending messages, friend requests, people cache and meta.
+The database filename is derived from the identity's `inboxUuid`
+(`popo_<inboxUuid>.db`), so several instances/identities can share one data
+directory without mixing data. Existing `data.json` files are migrated on
+first open. Data lives in the OS application-data directory
+(`~/Library/Application Support/PopoDesktop` on macOS). Settings has
+export/import for identity, contacts and a full backup with the same JSON
+shape as the web app's `Export All Data`.
 
 ## Development
 

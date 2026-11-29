@@ -9,6 +9,39 @@ import (
 	"github.com/idealisan/Popo/desktop/internal/core"
 )
 
+var copyIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 9h11v11H9z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 9V4H4v11h5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
+
+var mutedColor = ui.RGB(145, 145, 145)
+
+// splitTag separates "Name [#ABC123]" into the name and the muted tag part.
+func sameDay(a, b int64) bool {
+	ta, tb := time.UnixMilli(a), time.UnixMilli(b)
+	return ta.Year() == tb.Year() && ta.YearDay() == tb.YearDay()
+}
+
+func splitTag(full string) (string, string) {
+	if i := strings.LastIndex(full, " [#"); i >= 0 {
+		return full[:i], full[i+1:]
+	}
+	return full, ""
+}
+
+func (a *Desktop) statusView(c *ui.Context, s core.Snapshot, size float32) {
+	dot := ui.RGB(150, 150, 150)
+	label := a.t("status.offline")
+	if s.Connected {
+		dot = ui.RGB(38, 179, 97)
+		label = a.t("status.online")
+	} else if strings.Contains(s.Status, "Connecting") {
+		dot = ui.RGB(230, 160, 40)
+		label = a.t("status.connecting")
+	}
+	ui.RichText(c,
+		ui.Span{Text: "● ", Size: size, Color: dot},
+		ui.Span{Text: label, Size: size},
+	)
+}
+
 func (a *Desktop) view(c *ui.Context) {
 	a.inView = true
 	defer func() { a.inView = false }()
@@ -18,41 +51,47 @@ func (a *Desktop) view(c *ui.Context) {
 	a.syncNav()
 
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		nav := ui.Sidebar(c, &a.navSelection, func() {
-			ui.SidebarSection(c, a.t("label.identity"), nil, func() {
-				ui.SidebarItem(c, "me", nil, s.Profile.Nickname).Children(func() {
-					ui.Badge(c, "#"+s.Profile.Tag)
-				})
-			})
-			ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
-				for _, room := range s.Rooms {
-					r := room
-					label := "#" + r
-					ui.SidebarItem(c, "room:"+r, nil, label).Children(func() {
-						if n := s.Unread["public:"+r]; n > 0 {
-							ui.Badge(c, fmt.Sprint(n))
-						}
+		ui.Column(c).Width(236).AlignItems(ui.Stretch).Children(func() {
+			nav := ui.Sidebar(c, &a.navSelection, func() {
+				ui.SidebarSection(c, a.t("label.identity"), nil, func() {
+					ui.SidebarItem(c, "me", nil, s.Profile.Nickname).Children(func() {
+						ui.Badge(c, "#"+s.Profile.Tag)
 					})
-				}
-			})
-			ui.SidebarSection(c, a.t("section.contacts"), nil, func() {
+				})
+				ui.SidebarSection(c, a.t("section.rooms"), nil, func() {
+					for _, room := range s.Rooms {
+						r := room
+						ui.SidebarItem(c, "room:"+r, nil, "#"+r).Children(func() {
+							if n := s.Unread["public:"+r]; n > 0 {
+								ui.Badge(c, fmt.Sprint(n))
+							}
+						})
+					}
+				})
+				// "Contacts" is both the section title and the entry to the
+				// management page: one item, no duplicate "Manage" button.
+				ui.SidebarItem(c, "contacts", nil, a.t("section.contacts"))
 				for _, ct := range s.Contacts {
 					inbox := ct.InboxUUID
-					ui.SidebarItem(c, "contact:"+inbox, nil, ct.DisplayName()).Children(func() {
+					ui.SidebarItem(c, "contact:"+inbox, nil, ct.BaseName()).Children(func() {
+						if ct.Tag != "" {
+							ui.Text(c, "[#"+ct.Tag+"]").TextColor(mutedColor)
+						}
 						if n := s.Unread["private:"+inbox]; n > 0 {
 							ui.Badge(c, fmt.Sprint(n))
 						}
 					})
 				}
-			})
-			ui.SidebarSection(c, a.t("section.general"), nil, func() {
-				ui.SidebarItem(c, "contacts", nil, a.t("button.manage"))
-				ui.SidebarItem(c, "settings", nil, a.t("button.settings"))
-			})
-		}).Width(236).FillHeight()
-		if nav.Changed() {
-			a.applyNav()
-		}
+			}).Width(236).Grow(1)
+			if nav.Changed() {
+				a.applyNav()
+			}
+			ui.Divider(c)
+			if ui.Button(c, a.t("button.settings")).FillWidth().Clicked() {
+				a.screen = "settings"
+				a.navSelection = "settings"
+			}
+		})
 
 		ui.Column(c).Grow(1).FillHeight().Padding(18, 14).Children(func() {
 			if a.showSetup {
@@ -159,6 +198,16 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 	if s.ActiveConv != conv {
 		a.Core.SetActiveConversation(conv)
 	}
+	if a.draftConv != conv {
+		if a.draftConv != "" && a.drafts != nil {
+			a.drafts[a.draftConv] = a.draft
+		}
+		a.draft = ""
+		if a.drafts != nil {
+			a.draft = a.drafts[conv]
+		}
+		a.draftConv = conv
+	}
 
 	msgs := s.Messages[conv]
 	if len(msgs) > 500 {
@@ -181,7 +230,7 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 			ui.Avatar(c, title, nil)
 			ui.Column(c).Gap(0).Children(func() {
 				ui.Text(c, title).Bold()
-				ui.Textf(c, "● %s", a.connectionText(s)).FontSize(11)
+				a.statusView(c, s, 11)
 			})
 			ui.Spacer(c).Grow(1)
 			ui.MenuButton(c, "⋯", func(menu *ui.Menu) {
@@ -246,32 +295,20 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 			a.messageList.Key = func(i int) any { return msgs[i].MsgID }
 			ui.List(c, &a.messageList, len(msgs), func(i int) {
 				m := msgs[i]
+				if i == 0 || !sameDay(msgs[i-1].Timestamp, m.Timestamp) {
+					ui.Text(c, time.UnixMilli(m.Timestamp).Format("2006-01-02")).Center().TextColor(mutedColor)
+				}
 				ui.Row(c).Gap(10).Padding(8, 12).AlignItems(ui.Center).Children(func() {
 					ui.Avatar(c, a.Core.DisplayName(m), nil)
 					ui.Box(c).Grow(1).Background(c.Theme().Surface).Radius(8).Padding(8, 10).Gap(2).Children(func() {
+						name, tag := splitTag(a.Core.DisplayName(m))
 						ui.RichText(c,
-							ui.Span{Text: a.Core.DisplayName(m), Weight: 600},
-							ui.Span{Text: "  " + time.UnixMilli(m.Timestamp).Format("01-02 15:04"), Size: 11},
+							ui.Span{Text: name, Weight: 600},
+							ui.Span{Text: " " + tag, Color: mutedColor},
+							ui.Span{Text: "  " + time.UnixMilli(m.Timestamp).Format("01-02 15:04"), Size: 11, Color: mutedColor},
 						)
 						ui.Text(c, m.Content)
 					})
-					if a.screen == "public" && m.SenderCard != "" && m.SenderCard != s.Profile.CardUUID {
-						card := m.SenderCard
-						ui.MenuButton(c, "⋯", func(menu *ui.Menu) {
-							if menu.Item(a.t("button.addContact")).Chosen() {
-								if err := a.Core.SendCardRequest(card); err != nil {
-									c.Toast(err.Error())
-								}
-							}
-							if inbox := a.Core.InboxForCard(card); inbox != "" {
-								if menu.Item(a.t("button.chat")).Chosen() {
-									a.screen = "private"
-									a.contact = inbox
-									a.Core.SetActiveConversation("private:" + inbox)
-								}
-							}
-						})
-					}
 				})
 			}).Grow(1)
 		}
@@ -293,6 +330,9 @@ func (a *Desktop) chatView(c *ui.Context, s core.Snapshot) {
 					return
 				}
 				a.draft = ""
+				if a.drafts != nil {
+					delete(a.drafts, conv)
+				}
 			}
 			ui.TextInput(c, &a.draft).Grow(1).Placeholder(a.t("label.typeHint")).OnSubmit(send)
 			ui.PrimaryButton(c, a.t("button.send")).OnClick(send)
@@ -333,27 +373,11 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 	ui.Column(c).Fill().Gap(10).Children(func() {
 		ui.Toolbar(c, func() {
 			ui.Text(c, a.t("section.contacts")).FontSize(18).Bold().Grow(1)
-			if ui.Button(c, a.t("button.exportContacts")).Clicked() {
-				a.exportToFile("contacts.json", func() ([]byte, error) { return a.Core.ExportContacts() }, c)
-			}
 			if ui.Button(c, a.t("button.addContact")).Clicked() {
 				a.showContact = true
 			}
 		})
-		ui.Row(c).Gap(8).Children(func() {
-			ui.SearchField(c, &a.search).Grow(1)
-			ui.TextInput(c, &a.contactsPath).Placeholder(a.t("label.contactsHint"))
-			if ui.Button(c, a.t("button.importAll")).Clicked() {
-				b, err := readFile(a.contactsPath)
-				if err != nil {
-					c.Toast(err.Error())
-				} else if err := a.Core.ImportContacts(b); err != nil {
-					c.Toast(err.Error())
-				} else {
-					c.Toast(a.t("toast.imported"))
-				}
-			}
-		})
+		ui.SearchField(c, &a.search)
 		if len(s.Contacts) == 0 {
 			ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
 				ui.Avatar(c, s.Profile.Nickname, nil)
@@ -369,7 +393,14 @@ func (a *Desktop) contactsView(c *ui.Context, s core.Snapshot) {
 			ui.Row(c).Gap(10).Padding(8, 4).Children(func() {
 				ui.Avatar(c, ct.DisplayName(), nil)
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, ct.DisplayName()).Bold()
+					tagText := ""
+					if ct.Tag != "" {
+						tagText = " [#" + ct.Tag + "]"
+					}
+					ui.RichText(c,
+						ui.Span{Text: ct.BaseName(), Weight: 600},
+						ui.Span{Text: tagText, Color: mutedColor},
+					)
 					if ct.LastMessage != "" {
 						ui.Text(c, ct.LastMessage)
 					}
@@ -449,6 +480,18 @@ func (a *Desktop) settingsView(c *ui.Context, s core.Snapshot) {
 
 func (a *Desktop) settingsGeneral(c *ui.Context, s core.Snapshot) {
 	ui.Form(c, func() {
+		ui.Field(c, a.t("label.nickname"), func() {
+			ui.Row(c).Gap(8).Children(func() {
+				ui.TextInput(c, &a.nicknameDraft).Width(220)
+				if ui.Button(c, a.t("button.save")).Clicked() {
+					if err := a.Core.SetNickname(a.nicknameDraft); err != nil {
+						c.Toast(err.Error())
+					} else {
+						c.Toast(a.t("toast.nickname"))
+					}
+				}
+			})
+		})
 		ui.Field(c, a.t("label.language"), func() {
 			if a.langChoice == "" {
 				a.langChoice = languageName(s.Language)
@@ -473,16 +516,28 @@ func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
 			ui.Textf(c, "#%s", s.Profile.Tag)
 		})
 	})
-	settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID)
-	settingRow(c, a.t("field.card"), s.Profile.CardUUID)
-	settingRow(c, a.t("field.clientId"), s.Profile.ClientID)
-	settingRow(c, a.t("field.keyExchange"), "RSA-2048 OAEP (SHA-256)")
+	a.settingRow(c, a.t("field.inbox"), s.Profile.InboxUUID, true)
+	a.settingRow(c, a.t("field.card"), s.Profile.CardUUID, true)
+	a.settingRow(c, a.t("field.clientId"), s.Profile.ClientID, true)
+	a.settingRow(c, a.t("field.keyExchange"), "RSA-2048 OAEP (SHA-256)", false)
 }
 
-func settingRow(c *ui.Context, label, value string) {
-	ui.Row(c).Gap(12).Children(func() {
+// settingRow renders a label/value pair. Copyable values get a tiny SVG copy
+// button next to them; the UI only reads the data snapshot and never edits it.
+func (a *Desktop) settingRow(c *ui.Context, label, value string, copyable bool) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).Width(110)
-		ui.Text(c, value).Grow(1)
+		ui.Text(c, value)
+		if copyable {
+			v := value
+			ui.Button(c, "").Width(26).Height(24).OnClick(func() {
+				c.WriteClipboard(v)
+				c.Toast(a.t("toast.copied"))
+			}).Children(func() {
+				ui.Icon(c, copyIcon)
+			})
+		}
+		ui.Spacer(c).Grow(1)
 	})
 }
 
@@ -532,6 +587,9 @@ func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
 			if ui.Button(c, a.t("button.exportIdentity")).Clicked() {
 				a.exportToFile("identity.json", func() ([]byte, error) { return a.Core.ExportIdentity() }, c)
 			}
+			if ui.Button(c, a.t("button.exportContacts")).Clicked() {
+				a.exportToFile("contacts.json", func() ([]byte, error) { return a.Core.ExportContacts() }, c)
+			}
 			if ui.Button(c, a.t("button.exportAll")).Clicked() {
 				a.exportToFile("popo-backup.json", func() ([]byte, error) { return a.Core.ExportAll() }, c)
 			}
@@ -539,16 +597,13 @@ func (a *Desktop) settingsBackup(c *ui.Context, s core.Snapshot) {
 		ui.Divider(c)
 		ui.Text(c, a.t("label.import")).Bold()
 		ui.Row(c).Gap(8).Children(func() {
-			ui.TextInput(c, &a.importPath).Grow(1).Placeholder(a.t("label.importHint"))
+			if ui.Button(c, a.t("button.importContacts")).Clicked() {
+				a.importKind = "contacts"
+				a.showImport = true
+			}
 			if ui.Button(c, a.t("button.importAll")).Clicked() {
-				b, err := readFile(a.importPath)
-				if err != nil {
-					c.Toast(err.Error())
-				} else if err := a.Core.ImportAll(b); err != nil {
-					c.Toast(err.Error())
-				} else {
-					c.Toast(a.t("toast.imported"))
-				}
+				a.importKind = "all"
+				a.showImport = true
 			}
 		})
 		if a.lastErr != "" {
@@ -636,6 +691,42 @@ func (a *Desktop) dialogs(c *ui.Context, s core.Snapshot) {
 						a.showServer = false
 					}
 				}
+			})
+		})
+	}
+	if a.showImport {
+		ui.Modal(c, &a.showImport, func() {
+			ui.Column(c).Gap(10).Children(func() {
+				ui.Text(c, a.t("dialog.import")).Bold()
+				ui.Form(c, func() {
+					ui.Field(c, a.t("label.importHint"), func() {
+						ui.TextInput(c, &a.importPath).Placeholder(a.t("label.importHint"))
+					})
+				})
+				ui.Row(c).Gap(8).Children(func() {
+					if ui.Button(c, a.t("button.cancel")).Clicked() {
+						a.showImport = false
+					}
+					if ui.PrimaryButton(c, a.t("button.importAll")).Clicked() {
+						b, err := readFile(a.importPath)
+						if err != nil {
+							c.Toast(err.Error())
+						} else {
+							if a.importKind == "contacts" {
+								err = a.Core.ImportContacts(b)
+							} else {
+								err = a.Core.ImportAll(b)
+							}
+							if err != nil {
+								c.Toast(err.Error())
+							} else {
+								a.importPath = ""
+								a.showImport = false
+								c.Toast(a.t("toast.imported"))
+							}
+						}
+					}
+				})
 			})
 		})
 	}

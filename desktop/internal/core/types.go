@@ -29,6 +29,18 @@ type Contact struct {
 	LastMessageTime int64  `json:"lastMessageTime"`
 }
 
+// BaseName is the remark or default name without the fingerprint tag.
+func (c *Contact) BaseName() string {
+	name := c.Remark
+	if name == "" {
+		name = c.DefaultName
+	}
+	if name == "" {
+		return "Unknown"
+	}
+	return name
+}
+
 func (c *Contact) DisplayName() string {
 	name := c.Remark
 	if name == "" {

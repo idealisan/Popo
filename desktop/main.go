@@ -58,6 +58,10 @@ type Desktop struct {
 	searchOpen      bool
 	messageQuery    string
 	contactsPath    string
+	drafts          map[string]string
+	draftConv       string
+	showImport      bool
+	importKind      string
 	navSelection    string
 	messageList     ui.ListState
 	contactList     ui.ListState
@@ -82,7 +86,7 @@ func main() {
 		}
 	}
 	app := &Desktop{
-		Core: c, screen: "public", room: "default",
+		Core: c, screen: "public", room: "default", drafts: map[string]string{},
 		showSetup: !c.HasIdentity(), setupName: "User" + randomSuffix(),
 	}
 	if !app.showSetup {
@@ -114,8 +118,8 @@ func main() {
 			Title:     "Popo",
 			Width:     1100,
 			Height:    760,
-			MinWidth:  820,
-			MinHeight: 560,
+			MinWidth:  620,
+			MinHeight: 420,
 			StateKey:  "popo-desktop-main",
 			Content:   ui.View(app.view),
 		})

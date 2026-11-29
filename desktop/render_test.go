@@ -39,11 +39,16 @@ func TestRenderUI(t *testing.T) {
 	}}
 
 	app := &Desktop{
-		Core: c, screen: "public", room: "default",
+		Core: c, screen: "public", room: "default", drafts: map[string]string{},
 		nicknameDraft: "Alice", lang: "en", langChoice: "English",
 	}
 	tt := ui.NewTester(app.view, 1100, 760)
 	writeRender(t, tt.Image(), "TMP/render-chat.png")
+	tt.SetSize(640, 480)
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-chat-small.png")
+	tt.SetSize(1100, 760)
+	tt.Frame()
 
 	app.screen = "contacts"
 	tt.Frame()
@@ -71,6 +76,12 @@ func TestRenderUI(t *testing.T) {
 	tt.Frame()
 	writeRender(t, tt.Image(), "TMP/render-dialog-server.png")
 	app.showServer = false
+
+	app.showImport = true
+	app.importKind = "all"
+	tt.Frame()
+	writeRender(t, tt.Image(), "TMP/render-dialog-import.png")
+	app.showImport = false
 
 	app.remarkInbox = "inbox_bob"
 	app.remarkDraft = "Bob"
