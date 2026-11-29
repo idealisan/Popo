@@ -9,8 +9,6 @@ import (
 	"github.com/idealisan/Popo/desktop/internal/core"
 )
 
-var copyIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 9h11v11H9z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 9V4H4v11h5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`))
-
 var mutedColor = ui.RGB(145, 145, 145)
 
 // splitTag separates "Name [#ABC123]" into the name and the muted tag part.
@@ -531,15 +529,18 @@ func (a *Desktop) settingsIdentity(c *ui.Context, s core.Snapshot) {
 func (a *Desktop) settingRow(c *ui.Context, label, value string, copyable bool) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).Width(110)
-		ui.Text(c, value)
 		if copyable {
 			v := value
-			ui.Button(c, "").Width(26).Height(24).OnClick(func() {
+			// ButtonBase has no border or background: the UID simply reads as
+			// plain text, but clicking it copies the value.
+			ui.ButtonBase(c).OnClick(func() {
 				c.WriteClipboard(v)
 				c.Toast(a.t("toast.copied"))
 			}).Children(func() {
-				ui.Icon(c, copyIcon)
+				ui.Text(c, v).Tooltip(a.t("toast.copied"))
 			})
+		} else {
+			ui.Text(c, value)
 		}
 		ui.Spacer(c).Grow(1)
 	})
